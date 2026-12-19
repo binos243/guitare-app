@@ -1,0 +1,9 @@
+{
+ "name": "Guitare mi-solo",
+ "short_name": "Mi-solo",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#0f1218",
+ "theme_color": "#0f1218",
+ "lang": "fr"
+}

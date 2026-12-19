@@ -1,0 +1,36 @@
+/* Style commun de l'app (repris du lecteur Épave validé). Pensé pour un iPhone, 390 px de large. */
+:root{color-scheme:dark;--bg:#0f1218;--panel:#171c25;--ink:#f2f4f8;--soft:#a9b2c3;--line:#283041;--yel:#ffd21f;--p:#39a0ff;--i:#3fd17f;--m:#ff6fae;--a:#ff9a3c;--err:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+.band{padding-left:max(4vw,14px);padding-right:max(4vw,14px)}
+.wrap{max-width:720px;margin:0 auto}
+h1{margin:0;font-size:clamp(24px,6vw,32px);font-weight:800;line-height:1.1}
+h2{font-size:20px;margin:24px 0 8px;font-weight:800}
+p{margin:6px 0}
+.soft{color:var(--soft)}
+a{color:var(--p)}
+button,.bouton{font:inherit;min-height:44px;border-radius:10px;border:2px solid transparent;cursor:pointer;color:inherit;background:#232b39;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button.principal{background:var(--yel);color:#141008;font-weight:800}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--p);outline-offset:2px}
+input{font:inherit;width:100%;min-height:44px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 12px}
+label{display:block;font-weight:700;margin:14px 0 6px}
+.carte{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
+.ligne{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.ligne>*{flex:1 1 140px}
+ol.etapes{padding-left:22px;margin:8px 0}
+ol.etapes li{margin:6px 0}
+details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+ul.verifs{list-style:none;padding:0;margin:10px 0}
+ul.verifs li{padding:8px 0;border-top:1px solid var(--line);display:flex;gap:10px}
+ul.verifs b{flex:none;width:7.5em}
+.ok{color:var(--i)}.ko{color:var(--err)}.attente{color:var(--soft)}
+.lecons{list-style:none;padding:0;margin:0}
+.lecons li{display:grid;grid-template-columns:2.6em 1fr;gap:4px 10px;padding:12px 0;border-top:1px solid var(--line)}
+.lecons .num{font-weight:800;font-size:22px;color:var(--yel);grid-row:span 2}
+.lecons .tech{font-weight:700}
+.lecons .etat{color:var(--soft);font-size:14px}
+code{background:#232b39;border-radius:6px;padding:1px 6px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

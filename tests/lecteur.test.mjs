@@ -98,7 +98,9 @@ test('lecture, pause qui garde la place, reprise sans décompte', { skip: !prese
   await p.click('#play');
   assert.equal(await p.textContent('#play'), 'Pause');
   await p.waitForTimeout(3500);               // décompte puis quelques notes
+  assert.match(await p.textContent('#theo'), /en attente/);   // l'explication ne bouge pas pendant la lecture
   await p.click('#play');
+  assert.match(await p.textContent('#theo'), /Pourquoi|Tu joues/); // elle s'affiche à la pause
   assert.equal(await p.textContent('#play'), 'Jouer');
   assert.ok(await p.isVisible('#play'), 'le bouton Jouer reste visible');
   await p.click('#play');                     // reprise

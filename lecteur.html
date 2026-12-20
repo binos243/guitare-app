@@ -155,6 +155,7 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
 
 <script type="module">
 import { Depot, reglages } from './js/github.js';
+import { annoterLecon, analyseRumba } from './js/theorie.js';
 {
 const $=id=>document.getElementById(id);
 const NAMES=['Mi aigu','Si','Sol','Ré','La','Mi grave'];
@@ -224,7 +225,7 @@ function sched(){
 }
 function start(resume){
   ensure();snip++;cancelAnimationFrame(tw);
-  const r=R();playing=true;$('play').textContent='Pause';lastBeat=-1;
+  const r=R();playing=true;$('play').textContent='Pause';lastBeat=-1;if(S()[curNote])theorie(S()[curNote]);
   eff=(src==='rec'&&speed>=0.25&&PT().clipUrl)?'rec':'syn';
   if(resume){rel=((rel%r.len)+r.len)%r.len;if(rel>r.len-0.05)rel=0;}
   if(eff==='rec'){
@@ -241,7 +242,7 @@ function start(resume){
   }
   loop();
 }
-function stop(){playing=false;phase='idle';clearInterval(timer);cancelAnimationFrame(raf);rec.pause();queue=[];$('play').textContent='Jouer';draw();}
+function stop(){playing=false;phase='idle';clearInterval(timer);cancelAnimationFrame(raf);rec.pause();queue=[];$('play').textContent='Jouer';draw();if(PT()&&S()[curNote])theorie(S()[curNote]);}
 function setSpeed(v){
   speed=Math.round(v*100)/100;$('speed').value=Math.round(speed*100);$('spdl').textContent=`Vitesse ${Math.round(speed*100)} %`;
   $('slow').hidden=!(src==='rec'&&speed<0.25);
@@ -410,7 +411,12 @@ function neck(){
 
 /* théorie de la note : ce que je joue et pourquoi (calculé par le pipeline, theorie.js) */
 function theorie(st){
-  const T=$('theo');T.textContent='';
+  const T=$('theo');
+  if(playing){
+    if(!T.dataset.lecture){T.textContent='';const p=document.createElement('p');p.textContent='Pendant la lecture, l\'explication reste en attente. Mets Pause (ou touche les notes) : elle s\'affiche pour la note sur la ligne jaune.';p.className='note';T.append(p);T.dataset.lecture='1';}
+    return;
+  }
+  delete T.dataset.lecture;T.textContent='';
   const info=PT().info.get(st.i);if(!info||!info.theorie)return;
   const t=info.theorie,ligne=(...parts)=>{const p=document.createElement('p');for(const x of parts){if(typeof x==='string')p.append(x);else p.append(x);}T.append(p);return p;};
   const gras=txt=>{const b=document.createElement('b');b.textContent=txt;return b;};
@@ -499,15 +505,22 @@ addEventListener('keydown',e=>{
 /* chargement de la leçon */
 function fiche(L){
   const F=$('fiche');F.textContent='';
-  const p=(...x)=>{const e=document.createElement('p');e.append(...x);F.append(e);};
+  const p=(...x)=>{const e=document.createElement('p');e.append(...x);F.append(e);return e;};
   const gras=t=>{const b=document.createElement('b');b.textContent=t;return b;};
+  const lien=(t,ancre)=>{const a=document.createElement('a');a.href='lexique.html#'+ancre;a.textContent=t;return a;};
   const t=L.tonalite;
+  // la forme du morceau, et le sebene qui accélère
+  const boucles=L.parties.filter(pa=>pa.type==='boucle');
+  const ch=boucles.find(pa=>/chant/i.test(pa.nom)),se=boucles.find(pa=>/sebene/i.test(pa.nom));
+  p(gras('La forme. '),`${L.parties.map(pa=>pa.nom).join(', ')}.`+(ch&&se?` Le `:''),...(ch&&se?[lien('sebene','sebene'),` accélère : ${Math.round(ch.tempo)} puis ${Math.round(se.tempo)} temps par minute.`]:[]));
+  p(gras('Ton rôle. '),'Tu joues le ',lien('mi-solo','mi-solo'),', la guitare du milieu, entre l\'',lien('accompagnement','accompagnement'),' (les accords) et le ',lien('solo','solo'),' (la mélodie aiguë). Félix Manuaku : elle « ne doit ni empiéter sur le soliste ni noyer l\'accompagnement ».');
   p(gras('Tonalité. '),`${t.nom}. Gamme : ${t.gamme.join(', ')}.`);
   for(const pa of L.parties){
-    const acc=pa.accords.map(a=>`${a.nom} (${a.degre})`).filter((x,i,arr)=>arr.indexOf(x)===i).join(', puis ');
-    p(gras(pa.nom+'. '),`${pa.tempo} temps par minute, ${pa.mesures} mesure${pa.mesures>1?'s':''}. Accords : ${acc}.`);
+    if(pa.type!=='boucle')continue;
+    const e=p(gras(pa.nom+'. '),analyseRumba(pa).join(' '));
   }
-  p('Les degrés : I est l\'accord « maison » de la tonalité, V (souvent V7) est celui qui donne envie d\'y revenir.');
+  p(gras('Le style. '),'Les ',lien('tierces, glissés et arpèges','nico'),' de Docteur Nico restent la base du sebene. Dans la batterie, écoute la caisse claire ou le charleston : c\'est là que se joue le ',lien('cavacha','cavacha'),'. Et l\'',lien('atalaku','atalaku'),' anime les danseurs.');
+  p(lien('Tous les mots de la rumba et de la théorie : le lexique','temps'));
 }
 function piedDePage(L){
   const parts=L.parties.map(pa=>pa.type==='boucle'
@@ -520,7 +533,7 @@ async function charger(){
   if(!r){location.replace('./');return;}
   const d=new Depot(r);
   try{
-    LECON=await d.lireJSON(`lecons/${ID}/lecon.json`);
+    LECON=annoterLecon(await d.lireJSON(`lecons/${ID}/lecon.json`));  // théorie toujours à jour
   }catch(e){
     $('titre').textContent='Leçon introuvable';
     $('sous-titre').textContent=e.statut===401?'La clé ne marche plus : retourne au programme pour la changer.':'Impossible de lire cette leçon pour le moment. Vérifie la connexion internet.';

@@ -145,16 +145,80 @@ function pourquoiRole(son, acc, cle, plusieurs) {
   return plusieurs && t ? `${son.nom} : ${t}` : t;
 }
 
-function pourquoiEnsemble(ensemble, pl) {
+function pourquoiEnsemble(ensemble, pl, arpege) {
   const f = [];
+  if (arpege) f.push(`Avec la note d'avant et la suivante, tu égrènes l'accord ${arpege} note par note : c'est un arpège, un des outils de Docteur Nico avec les tierces et les glissés.`);
   if (ensemble && /^sixte/.test(ensemble.nom)) {
     f.push(ensemble.cordes_sautees === 1
       ? 'Les deux notes forment une sixte : une tierce retournée, le son « rumba » des deux notes séparées par une corde.'
       : 'Les deux notes forment une sixte : une tierce retournée.');
-  } else if (ensemble && /^tierce/.test(ensemble.nom)) f.push('Les deux notes forment une tierce : elles chantent ensemble.');
+  } else if (ensemble && /^tierce/.test(ensemble.nom)) f.push('Les deux notes forment une tierce : elles chantent ensemble. Les tierces sont la marque de Docteur Nico, toujours au cœur du sebene.');
   else if (ensemble && /octave/.test(ensemble.nom) && !/plus/.test(ensemble.nom)) f.push('Les deux notes sont la même note à l\'octave : le son est renforcé.');
   if (pl.type !== 'sur le temps') f.push('Placée entre les temps, elle laisse les temps à la batterie et à la voix, et crée le balancement.');
   return f.join(' ');
+}
+
+// Arpège : trois attaques d'une seule note de suite, toutes notes du même accord, trois notes différentes.
+function arpege(N, k, partie, boucle) {
+  const at = i => (boucle ? N[(i + N.length) % N.length] : N[i]);
+  const trio = [at(k - 1), at(k), at(k + 1)];
+  if (trio.some(a => !a || a.sons.length !== 1)) return '';
+  const acc = accordA(partie, N[k].grille);
+  if (!acc || trio.some(a => accordA(partie, a.grille) !== acc)) return '';
+  const pcs = trio.map(a => mod(a.sons[0].hauteur, 12));
+  if (new Set(pcs).size < 3) return '';
+  return pcs.every(pc => TYPES[acc.type].includes(mod(pc - acc.fondamentale, 12))) ? acc.nom || '' : '';
+}
+
+// Les « temps » du sebene : les boucles d'accords en degrés (le I est l'accord de la tonalité).
+// Sources : Maxim's Guitar Workshop (style Franco) ; article Wikipédia « Sebene » (voir lexique).
+export const TEMPS = [
+  { nom: 'demi-temps', degres: ['I', 'IV', 'I', 'V'] },
+  { nom: '2 temps', degres: ['I', 'IV', 'V', 'IV'] },
+  { nom: '3 temps', degres: ['I', 'V', 'IV', 'V'] },
+  { nom: '4 temps', degres: ['I', 'VII', 'IV', 'V'] },
+];
+
+export function tempsDuSebene(accords) {
+  const seq = accords.map(a => (a.degre || '').replace(/7$/, '')).filter((d, i, t) => d && d !== t[(i + t.length - 1) % t.length] || t.length === 1);
+  for (const t of TEMPS) {
+    const n = t.degres.length;
+    if (seq.length !== n) continue;
+    for (let r = 0; r < n; r++) if (seq.every((d, i) => d === t.degres[(i + r) % n])) return t;
+  }
+  return null;
+}
+
+// Ce que fait la figure, en mots de la rumba (pour la fiche de la leçon).
+export function analyseRumba(partie) {
+  const N = partie.notes, f = [];
+  if (!N.length) return f;
+  const degres = partie.accords.map(a => `${a.nom} (${a.degre})`).filter((x, i, t) => t.indexOf(x) === i);
+  f.push(`${partie.mesures} mesure${partie.mesures > 1 ? 's' : ''}, ${Math.round(partie.tempo)} temps par minute. Accords : ${degres.join(', puis ')}.`);
+  if (partie.type === 'boucle') {
+    const t = tempsDuSebene(partie.accords);
+    if (t) f.push(`La boucle d'accords est le « ${t.nom} » du sebene : ${t.degres.join(' - ')}.`);
+    else if (/sebene/i.test(partie.nom)) f.push(`La boucle d'accords (${[...new Set(partie.accords.map(a => a.degre))].join(' - ')}) n'est pas un des « temps » classiques du sebene (demi-temps, 2, 3 ou 4 temps).`);
+  }
+  const entre = N.filter(a => a.grille % 4 !== 0).length;
+  f.push(`${Math.round(100 * entre / N.length)} % des notes tombent entre les temps : le mi-solo laisse les temps à la batterie et à la voix.`);
+  const sons = N.flatMap(a => a.sons);
+  const accord = sons.filter(s => ['fondamentale', 'tierce', 'quinte', 'septième'].includes(s.role)).length;
+  if (sons.length) f.push(`${Math.round(100 * accord / sons.length)} % des notes sont des notes de l'accord (fondamentale, tierce, quinte, septième) : la figure dessine l'accord, au milieu, entre l'accompagnement et le solo.`);
+  const ens = N.map(a => a.theorie && a.theorie.ensemble).filter(Boolean);
+  const tierces = ens.filter(e => /^tierce/.test(e.nom)).length, sixtes = ens.filter(e => /^sixte/.test(e.nom)).length, oct = ens.filter(e => /^octave$/.test(e.nom)).length;
+  const deux = [tierces && `${tierces} en tierce`, sixtes && `${sixtes} en sixte`, oct && `${oct} à l'octave`].filter(Boolean);
+  if (deux.length) f.push(`Deux notes ensemble : ${deux.join(', ')}.`);
+  const arp = N.filter(a => a.theorie && a.theorie.arpege).length;
+  if (arp) f.push(`${arp} note${arp > 1 ? 's' : ''} en arpège (l'accord joué note par note).`);
+  const pos = N.map(a => a.position).filter(Boolean);
+  if (pos.length) {
+    const freq = {};
+    for (const p of pos) freq[p] = (freq[p] || 0) + 1;
+    const p = +Object.entries(freq).sort((a, b) => b[1] - a[1])[0][0];
+    f.push(`Main gauche : surtout en position ${p} (l'index sur la case ${p}, un doigt par case).`);
+  }
+  return f;
 }
 
 export function annoterPartie(partie, cle) {
@@ -202,7 +266,8 @@ export function annoterPartie(partie, cle) {
       temps: pl.texte,
       place: pl.type,
       ensemble,
-      pourquoi: [...at.sons.map(s => pourquoiRole(s, acc, cle, at.sons.length > 1)), pourquoiEnsemble(ensemble, pl)].filter(Boolean).join(' '),
+      arpege: arpege(N, k, partie, boucle) || null,
+      pourquoi: [...at.sons.map(s => pourquoiRole(s, acc, cle, at.sons.length > 1)), pourquoiEnsemble(ensemble, pl, arpege(N, k, partie, boucle))].filter(Boolean).join(' '),
     };
   });
   return partie;

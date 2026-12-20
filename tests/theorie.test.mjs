@@ -57,3 +57,30 @@ test('place dans le temps', () => {
   assert.equal(place(63, 64).texte, 'juste avant la mesure 1');
   assert.equal(place(15, 64).texte, 'juste avant la mesure 2');
 });
+
+import { tempsDuSebene, annoterLecon, analyseRumba } from '../js/theorie.js';
+test('temps du sebene', () => {
+  const acc = ds => ds.map(d => ({ degre: d }));
+  assert.equal(tempsDuSebene(acc(['I', 'IV', 'V', 'IV'])).nom, '2 temps');
+  assert.equal(tempsDuSebene(acc(['V', 'IV', 'I', 'IV'])).nom, '2 temps');   // même boucle, autre départ
+  assert.equal(tempsDuSebene(acc(['I', 'IV', 'I', 'V7'])).nom, 'demi-temps');
+  assert.equal(tempsDuSebene(acc(['I', 'VII', 'IV', 'V'])).nom, '4 temps');
+  assert.equal(tempsDuSebene(acc(['I', 'V7'])), null);
+});
+
+test('arpège et analyse rumba', () => {
+  const son = (corde, c, h) => ({ corde, case: c, doigt: 1, hauteur: h });
+  const lecon = { tonalite: { tonique: 9, mode: 'majeur' }, parties: [{ nom: 'Essai', type: 'boucle', cases: 16, mesures: 1, tempo: 120,
+    accords: [{ de: 0, a: 16, fondamentale: 9, type: 'maj' }],
+    notes: [{ grille: 1, position: 2, sons: [son(2, 2, 57)] }, { grille: 3, position: 2, sons: [son(1, 2, 61)] }, { grille: 5, position: 2, sons: [son(0, 0, 64)] },
+            { grille: 8, position: 2, sons: [son(2, 2, 57), son(1, 2, 61)] }] }] };
+  annoterLecon(lecon);
+  const n = lecon.parties[0].notes;
+  assert.equal(n[1].theorie.arpege, 'La');                 // La - Do# - Mi : l'accord note par note
+  assert.match(n[1].theorie.pourquoi, /arpège/);
+  assert.match(n[3].theorie.pourquoi, /Docteur Nico/);     // tierce
+  const a = analyseRumba(lecon.parties[0]).join(' ');
+  assert.match(a, /75 % des notes tombent entre les temps/);
+  assert.match(a, /1 en tierce/);
+  assert.match(a, /position 2/);
+});

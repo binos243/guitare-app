@@ -84,12 +84,12 @@ test('premier lancement : jeton, vérifications, programme', async () => {
   await ctx.close();
 });
 
-test('jeton sans le droit Actions : le problème est dit clairement, rien enregistré', async () => {
+test('clé sans le droit Actions : le problème est dit clairement, rien enregistré', async () => {
   const { p, ctx } = await page({ dispatch: 403 });
   await p.fill('#jeton', 'github_pat_faux');
   await p.click('#btn-verifier');
   await p.waitForSelector('#verifs li:nth-child(5) .ko', { timeout: 5000 });
-  assert.match(await p.textContent('#verifs li:nth-child(5)'), /Actions/);
+  assert.match(await p.textContent('#verifs li:nth-child(5)'), /recrée la clé/);
   assert.equal(await p.evaluate(() => localStorage.getItem('guitare.reglages')), null);
   assert.ok(await p.isHidden('#programme'));
   await ctx.close();

@@ -27,32 +27,30 @@
   <div class="wrap">
 
     <section id="connexion" hidden aria-labelledby="t-connexion">
-      <h2 id="t-connexion">Connexion à tes leçons</h2>
-      <p id="msg-connexion">Tes chansons et tes leçons sont rangées dans ton dépôt privé sur GitHub. Pour que l'app puisse les lire sur cet appareil, colle une seule fois ton jeton GitHub. Il reste sur cet appareil, nulle part ailleurs.</p>
+      <h2 id="t-connexion">Une seule fois sur cet appareil</h2>
+      <p id="msg-connexion">Tes chansons sont rangées dans ton dépôt privé. Pour les ouvrir, l'app a besoin d'une clé d'accès. Elle reste sur cet appareil. Ça se fait une fois, en 3 gestes.</p>
 
-      <details class="carte">
-        <summary>Comment créer le jeton (2 minutes)</summary>
-        <ol class="etapes">
-          <li>Ouvre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">la page de création de jeton</a>, connecté à ton compte GitHub.</li>
-          <li><b>Token name</b> : écris « Guitare ». <b>Expiration</b> : choisis la durée la plus longue proposée.</li>
-          <li><b>Repository access</b> : choisis <b>Only select repositories</b>, puis ton dépôt <b id="nom-depot-aide">guitare-donnees</b>.</li>
-          <li><b>Permissions</b>, puis <b>Repository permissions</b> : mets <b>Contents</b> sur <b>Read and write</b>, et <b>Actions</b> sur <b>Read and write</b>. Ne touche à rien d'autre.</li>
-          <li>Touche <b>Generate token</b>, puis copie le jeton (il commence par <code>github_pat_</code>).</li>
-          <li>Colle-le ci-dessous. Garde-le aussi dans tes mots de passe : tu le colleras une fois sur le Mac.</li>
-        </ol>
-      </details>
+      <div class="carte">
+        <p><b>1.</b> Touche ce bouton : GitHub ouvre une page déjà remplie.</p>
+        <a class="bouton principal" id="lien-cle" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Créer ma clé sur GitHub</a>
+        <p class="soft">Sur cette page, une seule chose à choisir : à <b>Repository access</b>, touche <b>Only select repositories</b> puis <b id="nom-depot-aide">guitare-donnees</b>. Ensuite, tout en bas, touche <b>Generate token</b>, puis <b>Copy</b>.</p>
+      </div>
 
-      <form id="form-jeton" autocomplete="off">
-        <label for="jeton">Jeton GitHub</label>
-        <input id="jeton" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..." required>
-        <label for="depot">Nom du dépôt privé</label>
-        <input id="depot" value="guitare-donnees" autocapitalize="off" spellcheck="false" required>
-        <div class="ligne"><button class="principal" type="submit" id="btn-verifier">Enregistrer et vérifier</button></div>
+      <form id="form-jeton" class="carte" autocomplete="off">
+        <p><b>2.</b> Reviens ici et colle la clé.</p>
+        <label for="jeton" class="visuel-cache">Clé d'accès</label>
+        <div class="ligne" style="margin-top:6px">
+          <input id="jeton" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..." required>
+          <button type="button" id="btn-coller" style="flex:0 0 auto">Coller</button>
+        </div>
+        <p><b>3.</b> Touche Valider.</p>
+        <div class="ligne"><button class="principal" type="submit" id="btn-verifier">Valider</button></div>
+        <input id="depot" type="hidden" value="guitare-donnees">
       </form>
 
       <ul class="verifs" id="verifs" aria-live="polite"></ul>
 
-      <p class="soft">Sur iPhone : ajoute l'app à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »). Le jeton y reste gardé même si tu n'ouvres pas l'app pendant plusieurs semaines.</p>
+      <p class="soft">Conseil iPhone : ajoute l'app à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »). La clé y reste gardée même si tu n'ouvres pas l'app pendant des semaines.</p>
     </section>
 
     <section id="programme" hidden aria-labelledby="t-programme">
@@ -62,8 +60,8 @@
     </section>
 
     <div class="ligne" id="pied" hidden>
-      <button type="button" id="btn-reglages">Réglages du jeton</button>
-      <button type="button" id="btn-oublier">Oublier le jeton ici</button>
+      <button type="button" id="btn-reglages">Changer la clé</button>
+      <button type="button" id="btn-oublier">Oublier la clé ici</button>
     </div>
   </div>
 </main>
@@ -73,6 +71,17 @@ import { Depot, ErreurGitHub, reglages, enregistrerReglages, oublierReglages } f
 
 const $ = id => document.getElementById(id);
 const appareil = /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Macintosh/.test(navigator.userAgent) ? 'Mac' : 'autre appareil';
+const proprietaireDePage = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
+const lienCle = new URL('https://github.com/settings/personal-access-tokens/new');
+lienCle.search = new URLSearchParams({
+  name: 'Guitare mi-solo',
+  description: "Clé de l'app Guitare mi-solo : lire et écrire les leçons, lancer les analyses.",
+  ...(proprietaireDePage ? { target_name: proprietaireDePage } : {}),
+  expires_in: 'none',
+  contents: 'write',
+  actions: 'write',
+}).toString();
+$('lien-cle').href = lienCle.href;
 const ETATS = { 'fait': 'faite', 'releve': 'relevée, à convertir', 'a faire': 'à faire' };
 
 function ligne(titre) {
@@ -95,13 +104,13 @@ async function verifier(jeton, nomDepot) {
   const d = new Depot({ jeton, proprietaire: '', depot: nomDepot });
   let ok = true;
 
-  const v1 = ligne('Jeton');
+  const v1 = ligne('Clé');
   try {
     const u = await d.utilisateur();
     d.proprietaire = u.login;
     v1(true, `valide (compte ${u.login})`);
   } catch (e) {
-    v1(false, e.statut === 401 ? 'refusé : vérifie que tu as copié tout le jeton.' : `problème de connexion (${e.message}).`);
+    v1(false, e.statut === 401 ? 'refusée : la clé est incomplète. Copie-la à nouveau en entier.' : `problème de connexion (${e.message}).`);
     return false;
   }
 
@@ -111,7 +120,7 @@ async function verifier(jeton, nomDepot) {
     v2(info.private, info.private ? 'trouvé, privé.' : 'attention : ce dépôt est public, il doit être privé.');
     ok = ok && info.private;
   } catch (e) {
-    v2(false, `introuvable : le jeton doit donner accès au dépôt ${nomDepot}.`);
+    v2(false, `introuvable : sur la page GitHub, choisis bien « Only select repositories » puis ${nomDepot}.`);
     return false;
   }
 
@@ -129,7 +138,7 @@ async function verifier(jeton, nomDepot) {
     await d.ecrireJSON('reglages/derniere-connexion.json', { date: new Date().toISOString(), appareil }, `Connexion depuis ${appareil}`);
     v4(true, 'autorisée.');
   } catch (e) {
-    v4(false, e.statut === 403 ? 'refusée : dans le jeton, « Contents » doit être sur Read and write.' : `problème (${e.message}).`);
+    v4(false, e.statut === 403 ? 'refusée : recrée la clé avec le bouton ci-dessus, sans changer les droits.' : `problème (${e.message}).`);
     ok = false;
   }
 
@@ -137,7 +146,7 @@ async function verifier(jeton, nomDepot) {
   try {
     await d.workflow();
     const peut = await d.peutLancer();
-    v5(peut, peut ? 'lancement autorisé.' : 'refusé : dans le jeton, « Actions » doit être sur Read and write.');
+    v5(peut, peut ? 'lancement autorisé.' : 'refusé : recrée la clé avec le bouton ci-dessus, sans changer les droits.');
     ok = ok && peut;
   } catch (e) {
     v5(false, e.statut === 404 ? 'le fichier d\'analyse est absent du dépôt.' : `problème (${e.message}).`);
@@ -171,8 +180,8 @@ async function afficherProgramme() {
     window.scrollTo(0, 0);
   } catch (e) {
     montrerConnexion(e instanceof ErreurGitHub && e.statut === 401
-      ? 'Le jeton ne marche plus (il a peut-être expiré). Crée-en un nouveau et colle-le ici.'
-      : 'Impossible de lire tes leçons pour le moment. Vérifie la connexion internet, ou colle à nouveau ton jeton.');
+      ? 'La clé ne marche plus. Crée-en une nouvelle avec le bouton ci-dessous et colle-la ici.'
+      : 'Impossible de lire tes leçons pour le moment. Vérifie la connexion internet, ou colle à nouveau ta clé.');
   }
 }
 
@@ -183,18 +192,23 @@ $('form-jeton').addEventListener('submit', async ev => {
   btn.textContent = 'Vérification...';
   const ok = await verifier($('jeton').value.trim(), $('depot').value.trim());
   btn.disabled = false;
-  btn.textContent = 'Enregistrer et vérifier';
+  btn.textContent = 'Valider';
   if (ok) {
     $('jeton').value = '';
     setTimeout(afficherProgramme, 1200);
   }
 });
-$('depot').addEventListener('input', () => { $('nom-depot-aide').textContent = $('depot').value || 'guitare-donnees'; });
+$('btn-coller').addEventListener('click', async () => {
+  try {
+    $('jeton').value = (await navigator.clipboard.readText()).trim();
+    if ($('jeton').value) $('form-jeton').requestSubmit();
+  } catch { $('jeton').focus(); }
+});
 $('btn-reglages').addEventListener('click', () => { $('verifs').textContent = ''; montrerConnexion(); });
 $('btn-oublier').addEventListener('click', () => {
   oublierReglages();
   $('verifs').textContent = '';
-  montrerConnexion('Le jeton a été oublié sur cet appareil. Colle-le à nouveau pour retrouver tes leçons.');
+  montrerConnexion('La clé a été oubliée sur cet appareil. Colle-la à nouveau pour retrouver tes leçons.');
 });
 
 if (reglages()) afficherProgramme(); else montrerConnexion();

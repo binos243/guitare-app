@@ -31,6 +31,7 @@ ul.verifs b{flex:none;width:7.5em}
 .lecons .num{font-weight:800;font-size:22px;color:var(--yel);grid-row:span 2}
 .lecons .tech{font-weight:700}
 .lecons .etat{color:var(--soft);font-size:14px}
+.lecons .ouvrir{grid-column:2;margin:6px 0 0;width:auto}
 code{background:#232b39;border-radius:6px;padding:1px 6px}
 .visuel-cache{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 a.bouton.principal{background:var(--yel);color:#141008;font-weight:800;width:100%;margin:8px 0}

@@ -65,7 +65,7 @@
       <button type="button" id="btn-reglages">Changer la clé</button>
       <button type="button" id="btn-oublier">Oublier la clé ici</button>
     </div>
-    <p class="soft" style="font-size:13px;margin-top:28px">Version 3</p>
+    <p class="soft" style="font-size:13px;margin-top:28px">Version 4</p>
   </div>
 </main>
 
@@ -174,7 +174,13 @@ async function afficherProgramme() {
   const r = reglages();
   const d = new Depot(r);
   try {
-    const prog = await d.lireJSON('programme/programme-mi-solo-20-lecons.json');
+    const [prog, dossiers] = await Promise.all([
+      d.lireJSON('programme/programme-mi-solo-20-lecons.json'),
+      d.lister('lecons'),
+    ]);
+    // leçons déjà analysées : dossiers « 01-epave », « 02-... » -> numéro de leçon
+    const faites = {};
+    for (const x of dossiers) if (x.type === 'dir' && /^\d+-/.test(x.name)) faites[parseInt(x.name, 10)] = x.name;
     $('lecons').textContent = '';
     for (const l of prog.lecons) {
       const li = document.createElement('li');
@@ -184,6 +190,13 @@ async function afficherProgramme() {
       const n = l.chansons.length;
       etat.textContent = `${l.bloc} · ${ETATS[l.statut] || l.statut} · ${n} chanson${n > 1 ? 's' : ''} proposée${n > 1 ? 's' : ''}`;
       li.append(num, tech, etat);
+      if (faites[l.lecon]) {
+        const a = document.createElement('a');
+        a.className = 'bouton principal ouvrir';
+        a.href = `lecteur.html?lecon=${encodeURIComponent(faites[l.lecon])}`;
+        a.textContent = 'Ouvrir la leçon';
+        li.append(a);
+      }
       $('lecons').append(li);
     }
     $('resume-programme').textContent = `${prog.lecons.length} leçons. Connecté au dépôt ${r.depot}.`;

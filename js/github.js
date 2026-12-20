@@ -72,6 +72,16 @@ export class Depot {
   async lireJSON(chemin) { return JSON.parse(await this.lireTexte(chemin)); }
   lireFichier(chemin) { return this.req(`${this.racine}/contents/${chemin}`, { accept: 'application/vnd.github.raw+json', reponse: 'blob' }); }
 
+  // Liste d'un dossier : [{name, type, path}, ...] ; dossier absent -> []
+  async lister(chemin) {
+    try {
+      return await this.req(`${this.racine}/contents/${chemin}`);
+    } catch (e) {
+      if (e.statut === 404) return [];
+      throw e;
+    }
+  }
+
   async sha(chemin) {
     try {
       const d = await this.req(`${this.racine}/contents/${chemin}`, { accept: 'application/vnd.github.object+json' });

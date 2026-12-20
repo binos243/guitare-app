@@ -32,17 +32,18 @@
 
       <div class="carte">
         <p><b>1.</b> Touche ce bouton : GitHub ouvre une page déjà remplie.</p>
-        <a class="bouton principal" id="lien-cle" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Créer ma clé sur GitHub</a>
-        <p class="soft">Sur cette page, une seule chose à choisir : à <b>Repository access</b>, touche <b>Only select repositories</b> puis <b id="nom-depot-aide">guitare-donnees</b>. Ensuite, tout en bas, touche <b>Generate token</b>, puis <b>Copy</b>.</p>
+        <a class="bouton principal" id="lien-cle" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Créer ma clé sur GitHub</a>
+        <p class="soft">Sur cette page, une seule chose à choisir : à <b>Repository access</b>, touche <b>Only select repositories</b> puis <b id="nom-depot-aide">guitare-donnees</b>. Ensuite, tout en bas, touche <b>Generate token</b>, puis <b>Copy</b>. Puis reviens sur cette page (flèche retour).</p>
       </div>
 
       <form id="form-jeton" class="carte" autocomplete="off">
         <p><b>2.</b> Reviens ici et colle la clé.</p>
         <label for="jeton" class="visuel-cache">Clé d'accès</label>
         <div class="ligne" style="margin-top:6px">
-          <input id="jeton" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..." required>
+          <input id="jeton" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
           <button type="button" id="btn-coller" style="flex:0 0 auto">Coller</button>
         </div>
+        <p id="aide-jeton" class="ko" role="alert" hidden></p>
         <p><b>3.</b> Touche Valider.</p>
         <div class="ligne"><button class="principal" type="submit" id="btn-verifier">Valider</button></div>
         <input id="depot" type="hidden" value="guitare-donnees">
@@ -59,10 +60,12 @@
       <ul class="lecons" id="lecons"></ul>
     </section>
 
+    <p id="erreur-generale" class="carte ko" role="alert" hidden></p>
     <div class="ligne" id="pied" hidden>
       <button type="button" id="btn-reglages">Changer la clé</button>
       <button type="button" id="btn-oublier">Oublier la clé ici</button>
     </div>
+    <p class="soft" style="font-size:13px;margin-top:28px">Version 3</p>
   </div>
 </main>
 
@@ -70,6 +73,16 @@
 import { Depot, ErreurGitHub, reglages, enregistrerReglages, oublierReglages } from './js/github.js';
 
 const $ = id => document.getElementById(id);
+function aide(texte) {
+  $('aide-jeton').textContent = texte;
+  $('aide-jeton').hidden = !texte;
+}
+function erreurGenerale(texte) {
+  $('erreur-generale').textContent = 'Un problème est survenu : ' + texte + ' Recharge la page ; si ça recommence, dis-le à Claude.';
+  $('erreur-generale').hidden = false;
+}
+window.addEventListener('error', e => erreurGenerale(e.message || 'erreur inconnue.'));
+window.addEventListener('unhandledrejection', e => erreurGenerale(String(e.reason && e.reason.message || e.reason)));
 const appareil = /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Macintosh/.test(navigator.userAgent) ? 'Mac' : 'autre appareil';
 const proprietaireDePage = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
 const lienCle = new URL('https://github.com/settings/personal-access-tokens/new');
@@ -187,6 +200,15 @@ async function afficherProgramme() {
 
 $('form-jeton').addEventListener('submit', async ev => {
   ev.preventDefault();
+  aide('');
+  if (!$('jeton').value.trim()) {
+    aide("Colle d'abord la clé dans le champ ci-dessus (étape 2).");
+    return;
+  }
+  if (!$('jeton').value.trim().startsWith('github_pat_')) {
+    aide('Ce n\'est pas une clé GitHub : elle doit commencer par github_pat_. Copie-la à nouveau sur GitHub.');
+    return;
+  }
   const btn = $('btn-verifier');
   btn.disabled = true;
   btn.textContent = 'Vérification...';
@@ -199,10 +221,16 @@ $('form-jeton').addEventListener('submit', async ev => {
   }
 });
 $('btn-coller').addEventListener('click', async () => {
-  try {
-    $('jeton').value = (await navigator.clipboard.readText()).trim();
-    if ($('jeton').value) $('form-jeton').requestSubmit();
-  } catch { $('jeton').focus(); }
+  aide('');
+  let texte = '';
+  try { texte = (await navigator.clipboard.readText()).trim(); } catch { texte = ''; }
+  if (texte) {
+    $('jeton').value = texte;
+    $('form-jeton').requestSubmit();
+  } else {
+    aide("Rien à coller pour l'instant. Sur GitHub, touche Copy à côté de la clé, puis reviens ici. Tu peux aussi appuyer longtemps dans le champ et choisir Coller.");
+    $('jeton').focus();
+  }
 });
 $('btn-reglages').addEventListener('click', () => { $('verifs').textContent = ''; montrerConnexion(); });
 $('btn-oublier').addEventListener('click', () => {

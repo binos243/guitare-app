@@ -150,7 +150,7 @@ function maison(Z) {
   });
   const apres = el('div');
   ok.addEventListener('click', () => {
-    const a = A.avisMaison(choix.hauteur, cle);
+    const a = A.avisMaison(choix.hauteur, cle, P);
     if (!a.ok) {
       erreurs++;
       const aide = erreurs > 1 && /^I7?$/.test(P.accords[0].degre) ? ' Indice : écoute la toute première note de basse de la boucle.' : '';

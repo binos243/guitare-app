@@ -75,8 +75,20 @@ export function accordsDistincts(partie) {
 }
 
 // --- Étape 1 : la maison -------------------------------------------------------------------
-export function avisMaison(hauteur, cle) {
-  const d = mod(hauteur - cle.tonique, 12), nom = nomNote(hauteur, cle);
+// Certaines boucles ne passent jamais par l'accord maison (par exemple Sol7 tout du long, avec les notes de Do) :
+// l'oreille s'y pose alors sur l'accord qui dure. Les deux réponses sont bonnes, et l'app explique pourquoi.
+export function appui(partie, cle) {
+  if (!partie || partie.accords.some(a => a.fondamentale === cle.tonique)) return null;
+  const duree = {};
+  for (const a of partie.accords) duree[a.fondamentale] = (duree[a.fondamentale] || 0) + a.a - a.de;
+  const pc = +Object.entries(duree).sort((a, b) => b[1] - a[1])[0][0];
+  return partie.accords.find(a => a.fondamentale === pc);
+}
+
+export function avisMaison(hauteur, cle, partie = null) {
+  const d = mod(hauteur - cle.tonique, 12), nom = nomNote(hauteur, cle), ap = appui(partie, cle), T = nomNote(60 + cle.tonique, cle);
+  if (ap && d === 0) return { ok: true, texte: `Oui : ${nom}, c'est la maison. Mais cette boucle n'y passe jamais : elle insiste sur ${ap.nom} (accord ${ap.degre}), et te laisse en attente.` };
+  if (ap && pcDe(hauteur) === ap.fondamentale) return { ok: true, texte: `Oui, cette boucle se pose sur ${nom} : c'est l'accord ${ap.nom} qui dure. Mais ses notes sont celles de ${T} ${cle.mode} : ${gamme(cle).map(n => n.nom).join(', ')}. La vraie maison est ${T}, et la boucle n'y passe jamais.` };
   if (d === 0) return { ok: true, texte: `Oui : ${nom}, c'est la maison. La musique peut s'y arrêter.` };
   const tierce = cle.mode === 'majeur' ? 4 : 3;
   if (d === 7) return { ok: false, texte: `${nom} sonne bien parce qu'elle fait partie de l'accord maison (c'est sa quinte), mais la musique ne s'y repose pas. La maison est 5 cases plus haut, ou 7 cases plus bas.` };

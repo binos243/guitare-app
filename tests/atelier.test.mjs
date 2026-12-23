@@ -92,3 +92,15 @@ test('les déplacements annoncés donnent la bonne note partout sur le manche', 
     assert.equal(A.CORDES[c - n] + 5 + e - (A.CORDES[c] + 5), +demi, `corde ${c}, ${demi} demi-tons`);
   }
 });
+
+test('une boucle qui ne passe jamais par la maison : les deux réponses sont bonnes, avec l\'explication', () => {
+  const DO = { tonique: 0, mode: 'majeur' }, P = { accords: [{ de: 0, a: 48, fondamentale: 7, type: '7', nom: 'Sol7', degre: 'V7' }, { de: 48, a: 64, fondamentale: 5, type: 'maj', nom: 'Fa', degre: 'IV' }] };
+  const sol = A.avisMaison(55, DO, P), do_ = A.avisMaison(60, DO, P);
+  assert.ok(sol.ok && do_.ok);
+  assert.match(sol.texte, /Do majeur : Do, Ré, Mi, Fa, Sol, La, Si\. La vraie maison est Do/);
+  assert.match(do_.texte, /insiste sur Sol7 \(accord V7\)/);
+  assert.ok(!A.avisMaison(57, DO, P).ok);
+  // dès que l'accord maison est joué, rien ne change
+  const Q = { accords: [...P.accords, { de: 64, a: 80, fondamentale: 0, type: 'maj', nom: 'Do', degre: 'I' }] };
+  assert.match(A.avisMaison(55, DO, Q).texte, /quinte/);
+});

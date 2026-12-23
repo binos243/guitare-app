@@ -277,6 +277,9 @@ export function annoterLecon(lecon) {
   const cle = lecon.tonalite;
   cle.nom = nomTonalite(cle);
   cle.gamme = gamme(cle).map(n => n.nom);
-  for (const p of lecon.parties) annoterPartie(p, cle);
+  for (const p of lecon.parties) {
+    annoterPartie(p, cle);
+    for (const g of p.guitares || []) annoterPartie({ ...p, notes: g.notes }, cle);
+  }
   return lecon;
 }

@@ -85,6 +85,7 @@ audio{width:100%;margin:4px 0 10px}
 .etapes7 button{padding:0;min-height:46px;font-weight:800}
 .etapes7 button.reussie{box-shadow:inset 0 -5px 0 var(--i)}
 .etape h2{margin:14px 0 4px}
+.etape .grand{margin-top:12px}
 .etape .but{color:var(--soft);margin:0 0 8px}
 .manche{margin:10px 0 4px}
 .manche svg{display:block;width:100%;height:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}

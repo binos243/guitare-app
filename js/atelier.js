@@ -89,10 +89,17 @@ export function avisMaison(hauteur, cle) {
 const ARTICLES = { fondamentale: 'la fondamentale', tierce: 'la tierce', quinte: 'la quinte', 'septième': 'la septième' };
 export const leRole = r => ARTICLES[r] || r;
 
+// Comment trouver la note depuis la fondamentale : le déplacement, le même partout sur le manche.
+// (d'une corde à la suivante, plus aiguë, on gagne 5 demi-tons ; 4 seulement de Sol à Si)
 export function recette(n, acc, cle) {
   const f = epeler(acc.fondamentale, cle).nom;
-  if (n.demi === 0) return `C'est la note qui donne son nom à l'accord : ${f}.`;
-  return `Pars de ${f} et monte de ${n.demi} cases sur la même corde. Ou change de corde : la corde voisine plus aiguë te fait gagner 5 cases (4 de Sol à Si).`;
+  return {
+    0: `C'est la note qui donne son nom à l'accord : ${f}.`,
+    3: `Depuis ${f}, passe à la corde voisine plus aiguë et recule de deux cases vers la tête du manche. De la corde de Sol à celle de Si : d'une seule case.`,
+    4: `Depuis ${f}, passe à la corde voisine plus aiguë et recule d'une case vers la tête du manche. De la corde de Sol à celle de Si : reste sur la même case.`,
+    7: `Depuis ${f}, passe à la corde voisine plus aiguë et avance de deux cases vers le corps. De la corde de Sol à celle de Si : de trois cases.`,
+    10: `Depuis ${f}, saute deux cordes vers l'aigu et reste sur la même case. Si tu arrives sur la corde de Si ou de Mi aigu : une case de plus.`,
+  }[n.demi];
 }
 
 export function avisNoteAccord(hauteur, cible, acc, cle) {
@@ -113,7 +120,7 @@ export function versAccord(hauteur, acc) {
 
 export function questionsChemin(partie, cle, z, max = 6) {
   const P = partie.accords, qs = [], vus = new Set();
-  const cel = cellules(z, [0, 1, 2, 3]);
+  const cel = cellules(z, [1, 2, 0, 3]);
   const n = partie.type === 'passage' ? P.length - 1 : P.length;
   for (let k = 0; k < n; k++) {
     const a = P[k], b = P[(k + 1) % P.length], cleQ = `${a.fondamentale}${a.type}>${b.fondamentale}${b.type}`;

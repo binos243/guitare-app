@@ -113,7 +113,8 @@ function lecteurBoucle(choix, { surCase, jouerCase, surArret, texte = 'Écouter 
 }
 
 /* ---------- morceaux d'affichage ---------- */
-const legende = (roles = ['fondamentale', 'tierce', 'quinte']) => el('p', { class: 'legende' }, ...roles.map(r => el('span', {}, el('i', { style: `background:${COULEURS[r]}` }), r)));
+const rolesPresents = () => ['fondamentale', 'tierce', 'quinte', ...(P.accords.some(a => a.type === '7') ? ['septième'] : [])];
+const legende = (roles = rolesPresents()) => el('p', { class: 'legende' }, ...roles.map(r => el('span', {}, el('i', { style: `background:${COULEURS[r]}` }), r)));
 function zoneRetour() {
   const z = el('p', { class: 'retour', 'aria-live': 'polite' }, '');
   return { z, dire(ok, t) { z.className = 'retour ' + (ok === null ? '' : ok ? 'oui' : 'non'); z.textContent = t; } };
@@ -252,8 +253,8 @@ function notes(Z) {
   });
   poser(); dire(null, 'Touche le manche. La réponse peut être à plusieurs endroits.');
   mettre(Z,
-    el('p', {}, 'Un accord, ce sont trois notes : la fondamentale, qui lui donne son nom, la tierce, qui le rend gai ou triste, et la quinte, qui le remplit. Pendant que l\'accord sonne, ces trois notes sont tes appuis : tu peux te poser dessus.'),
-    legende(liste.some(x => x.n.role === 'septième') ? ['fondamentale', 'tierce', 'quinte', 'septième'] : undefined), q, aide, m.el, r, fin);
+    el('p', {}, 'Un accord, ce sont trois notes : la fondamentale lui donne son nom, la tierce le rend majeur ou mineur, la quinte le remplit. Pendant que l\'accord sonne, tu peux te poser sur ces notes.'),
+    legende(), q, aide, m.el, r, fin);
 }
 
 /* ---------- 4. le chemin le plus court ---------- */
@@ -262,7 +263,7 @@ function chemin(Z) {
   let k = 0;
   const { z: r, dire } = zoneRetour(), q = el('p', { class: 'question' }), fin = el('div');
   const depart = () => marque(Q[k].depart, Q[k].de, { actif: true });
-  const poser = () => { q.textContent = `${k + 1} sur ${Q.length}. Tu joues ${nom(Q[k].depart.hauteur)} sur ${Q[k].de.nom}. L'accord devient ${Q[k].vers.nom} : touche sa note la plus proche.`; m.montrer([depart()]); };
+  const poser = () => { q.textContent = `${k + 1} sur ${Q.length}. Tu joues la note ${nom(Q[k].depart.hauteur)} sur l'accord ${Q[k].de.nom}. L'accord devient ${Q[k].vers.nom} : touche sa note la plus proche.`; m.montrer([depart()]); };
   const conclure = () => {
     q.textContent = 'C\'est le secret d\'une partie qui suit la chanson.';
     reussie();
@@ -413,7 +414,7 @@ function inventer(Z) {
     el('p', {}, 'Une figure de mi-solo, c\'est un petit motif qui tourne et qui suit les accords. Tu composes un motif par accord ; l\'app le répète tant que l\'accord dure.'),
     el('p', {}, 'Règle simple : pose-toi sur les notes de couleur (l\'accord). Les notes au contour gris servent à passer de l\'une à l\'autre.'),
     el('p', { class: 'soft', style: 'margin-bottom:0' }, '1. Choisis un rythme'), rythme,
-    el('p', { class: 'soft', style: 'margin:14px 0 0' }, '2. Remplis les cases'), grilles, consigne, m.el,
+    el('p', { class: 'soft', style: 'margin:14px 0 0' }, '2. Remplis les cases'), grilles, legende(), consigne, m.el,
     el('div', { class: 'ligne' }, enlever, el('button', { type: 'button', id: 'btn-propose', onclick: () => {
       const cases = [...new Set(accs.flatMap(a => Object.keys(figure[A.cleAccord(a)]).map(Number)))].sort((x, y) => x - y);
       figure = A.proposer(P, cle, zone, cases.length ? cases : R[0].cases, graine++); sel = { a: accs[0], c: +Object.keys(figure[A.cleAccord(accs[0])])[0] };

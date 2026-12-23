@@ -82,3 +82,13 @@ test('boucles d\'entraînement : le « 2 temps » en Do', () => {
     assert.ok(A.avisFigure(A.proposer(b.partie, b.cle, z, [2, 6, 10, 14], t), b.partie, b.cle).length);
   }
 });
+
+test('les déplacements annoncés donnent la bonne note partout sur le manche', () => {
+  // [cordes sautées, cases] depuis la fondamentale, et cases quand on passe la corde de Si
+  const D = { 3: [1, -2, -1], 4: [1, -1, 0], 7: [1, 2, 3], 10: [2, 0, 1] };
+  for (const [demi, [n, normal, parSi]] of Object.entries(D)) for (let c = 5; c - n >= 0; c--) {
+    const passeSolSi = c >= 2 && c - n <= 1;                       // la corde de Sol (2) vers Si (1)
+    const e = passeSolSi ? parSi : normal;
+    assert.equal(A.CORDES[c - n] + 5 + e - (A.CORDES[c] + 5), +demi, `corde ${c}, ${demi} demi-tons`);
+  }
+});

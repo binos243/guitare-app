@@ -57,6 +57,7 @@
 
 <script type="module">
 import { $, el, barre, depot, messageReseau, erreursVisibles, duree } from './js/commun.js';
+import { guitares } from './js/guitares.js';
 import { ETATS, enCours, lister, envoyer, demander, suivre, publier, supprimer, controleFichier, identifiant } from './js/chansons.js';
 
 erreursVisibles();
@@ -142,7 +143,7 @@ $('ajout').addEventListener('submit', async ev => {
 /* ---------- Suivre, valider, gérer ---------- */
 const NOMS = {
   separation: 'Isoler la guitare', temps: 'Trouver les temps', notes: 'Relever les notes', parties: 'Repérer les parties',
-  boucles: 'Trouver ce qui se répète', accords: 'Trouver les accords', doigtes: 'Choisir les doigts',
+  boucles: 'Trouver ce qui se répète', accords: 'Trouver les accords', guitares: 'Séparer les guitares', doigtes: 'Choisir les doigts',
   verification: 'Vérifier les notes', theorie: 'Écrire les explications', clips: 'Préparer les extraits',
 };
 let horloge = 0, minuteur = 0;
@@ -247,11 +248,11 @@ async function valider(s) {
   try { L = await d.lireJSON(`lecons/${s.id}/lecon.json`); } catch (e) { $('suivi').replaceChildren(el('p', { class: 'ko' }, messageReseau(e))); return; }
   const publiee = s.etat === 'publiee', R = L.rapport || {}, lien = encodeURIComponent(s.id);
   const parties = L.parties.map(p => {
-    const v = p.verification, accords = [...new Set(p.accords.map(a => a.nom))].join(', ');
+    const v = p.verification, gs = guitares(p), accords = [...new Set(p.accords.map(a => a.nom))].join(', ');
     const fiable = p.type !== 'boucle' ? 'Joué une seule fois dans la chanson : vérifie-le à l\'oreille.'
       : `${Math.round(10 * v.score)} notes sur 10 retrouvées à chaque répétition${v.score >= 0.85 ? '.' : ' : écoute bien, il peut y avoir des erreurs.'}`;
     return el('div', { class: 'carte' }, el('h3', { style: 'margin:0' }, p.nom), el('p', { class: 'soft' }, `Accords : ${accords}. ${fiable}`),
-      el('div', { class: 'ligne' }, ecoute(s.id, p.clip_guitare, 'Guitare seule'), ecoute(s.id, p.clip, 'Chanson')));
+      el('div', { class: 'ligne' }, ...(gs.length ? gs.map(g => ecoute(s.id, g.clip, g.nom)) : [ecoute(s.id, p.clip_guitare, 'Guitare seule')]), ecoute(s.id, p.clip, 'Chanson')));
   });
   const actions = el('div', { class: 'ligne' }, el('a', { class: publiee ? 'bouton principal' : 'bouton', href: `lecteur.html?lecon=${lien}` }, publiee ? 'Jouer' : 'Essayer dans le lecteur'));
   if (!publiee) {
@@ -262,13 +263,16 @@ async function valider(s) {
     });
     actions.append(b);
   } else actions.append(el('a', { class: 'bouton', href: `apprendre.html?lecon=${lien}` }, 'Apprendre'));
-  $('suivi').replaceChildren(
+  if (L.parties.some(p => p.pistes)) actions.append(el('a', { class: 'bouton', href: `oreille.html?lecon=${lien}` }, 'Écouter chaque guitare'));
+  $('suivi').replaceChildren(...[
     el('p', {}, publiee ? 'Cette chanson est dans tes leçons.'
       : R.bon ? 'L\'analyse est bonne. Écoute la guitare seule : si tu entends bien le mi-solo, garde la chanson.'
         : 'L\'analyse est terminée, mais toutes les parties ne sont pas sûres. Écoute la guitare seule et travaille celles où tu entends bien le mi-solo. S\'il n\'est net nulle part, prends une autre chanson.'),
+    R.guitares ? el('p', { class: 'soft' }, R.guitares) : null,
+    L.parties.some(p => p.pistes) ? null : el('div', { class: 'carte' }, el('p', {}, 'Cette chanson a été analysée avant la séparation des guitares. Relance l\'analyse pour les avoir une par une.'), el('div', { class: 'ligne' }, boutonRelancer(s, 'Relancer l\'analyse'))),
     ...parties, actions,
     el('div', { class: 'ligne' }, el('a', { class: 'bouton', href: `ajouter.html${s.numero ? `?lecon=${s.numero}` : ''}` }, s.numero ? 'Choisir une autre chanson' : 'Ajouter une chanson')),
-    boutonSupprimer(s));
+    boutonSupprimer(s)].filter(Boolean));
 }
 
 if (d) { if (param.get('suivi')) ouvrirSuivi(param.get('suivi')); else preparer(); }

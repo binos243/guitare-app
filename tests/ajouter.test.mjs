@@ -83,11 +83,25 @@ test('lancement refusé, puis machine arrêtée : c\'est dit, et on peut relance
   await o.ctx.close();
 });
 
+test('app fermée juste après l\'envoi : la chanson est là et l\'analyse repart toute seule', opt, async () => {
+  const f = await depotReel(), il_y_a = min => new Date(Date.now() - min * 60000).toISOString();
+  f['lecons/libre-test/statut.json'] = Buffer.from(JSON.stringify({ etat: 'en attente', id: 'libre-test', numero: null, chanson: 'Test', mp3: 'sources/libre-test.mp3', demande: il_y_a(20), etapes: [] }));
+  let o = await ouvrir(nav, srv.adresse + 'ajouter.html?suivi=libre-test', f);
+  await o.p.getByText('prépare la machine').waitFor();
+  assert.deepEqual(o.lancements.map(l => l.inputs.lecon), ['libre-test']);
+  await o.ctx.close();
+  // une analyse déjà partie n'est pas relancée
+  o = await ouvrir(nav, srv.adresse + 'ajouter.html?suivi=libre-test', f, { runs: [{ display_title: 'Analyse libre-test', created_at: il_y_a(19), status: 'in_progress', conclusion: null }] });
+  await o.p.getByText('prépare la machine').waitFor();
+  assert.equal(o.lancements.length, 0);
+  await o.ctx.close();
+});
+
 test('valider Épave, puis la supprimer (avec confirmation)', opt, async () => {
   const f = await depotReel();
   const { p, ctx, erreurs } = await ouvrir(nav, srv.adresse + 'ajouter.html?suivi=01-epave', f);
   await p.waitForSelector('#btn-publier');
-  await p.getByRole('button', { name: 'Guitare seule' }).first().tap();
+  await p.getByRole('button', { name: 'Mi-solo' }).first().tap();
   await p.waitForSelector('#suivi audio');
   await p.tap('#btn-publier');
   await p.getByText('Cette chanson est dans tes leçons').waitFor();

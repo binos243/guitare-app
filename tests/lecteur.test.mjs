@@ -37,7 +37,7 @@ before(async () => {
 
 after(async () => { if (navigateur) await navigateur.close(); if (serveur) serveur.close(); });
 
-async function ouvrir() {
+async function ouvrir(suite = '') {
   const ctx = await navigateur.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   await ctx.addInitScript(() => localStorage.setItem('guitare.reglages', JSON.stringify({ jeton: 'github_pat_faux', proprietaire: 'testeur', depot: 'guitare-donnees' })));
   const p = await ctx.newPage();
@@ -54,7 +54,7 @@ async function ouvrir() {
       return r.fulfill({ status: 200, body: corps, headers: { 'Access-Control-Allow-Origin': '*' } });
     } catch { return r.fulfill({ status: 404, body: '{}', headers: { 'Access-Control-Allow-Origin': '*' } }); }
   });
-  await p.goto(`${adresse}lecteur.html?lecon=${ID}`);
+  await p.goto(`${adresse}lecteur.html?lecon=${ID}${suite}`);
   await p.waitForSelector('#parts button');
   return { p, ctx, erreurs };
 }
@@ -132,6 +132,39 @@ test('glisser les notes au doigt, puis passer au médiator et changer de partie'
   await p.waitForSelector('#parts button');
   assert.ok(await p.isVisible('#play'));
   assert.equal(await p.getAttribute('[data-hand="pick"]', 'aria-pressed'), 'true');
+  assert.deepEqual(erreurs, []);
+  await ctx.close();
+});
+
+test('choisir la guitare : ses notes, son extrait, et l\'avertissement si elle change à chaque tour', { skip: !present && 'leçon absente' }, async () => {
+  const lecon = JSON.parse(await readFile(join(LECON, 'lecon.json'), 'utf8'));
+  const partie = lecon.parties.find(x => (x.guitares || []).length > 1);
+  if (!partie) return;
+  const { p, ctx, erreurs } = await ouvrir(`&partie=${partie.id}`);
+  const de = role => partie.guitares.find(g => g.role === role);
+  assert.equal(await p.locator('#guitares button').count(), partie.guitares.length + 1);
+  assert.equal(await p.textContent('#guitares [aria-pressed=true]'), 'Mi-solo');
+  // les notes affichées sont celles de la guitare choisie, sur toute la partie
+  await p.click('[data-sec=ALL]');
+  for (const [role, g] of [['mi-solo', de('mi-solo')], ['solo', de('solo')]]) {
+    await p.click(`#guitares [data-gk=${g.id}]`);
+    await p.click('#next');
+    assert.match(await p.textContent('#pos'), new RegExp(`sur ${g.notes.length} `), role);
+  }
+  assert.ok(await p.isVisible('#alerte'));
+  assert.match(await p.textContent('#alerte'), /change à chaque tour/);
+  // la guitare seule : c'est bien son extrait qui est chargé
+  const avant = await p.evaluate(() => document.getElementById('rec').src);
+  await p.click('[data-src=seul]');
+  await p.waitForFunction(a => document.getElementById('rec').src !== a, avant, { timeout: 5000 });
+  await p.click('#guitares [data-gk=toutes]');
+  await p.click('#next');
+  assert.match(await p.textContent('#pos'), new RegExp(`sur ${partie.notes.length} `));
+  assert.ok((await largeur(p)) <= 390, 'pas de débordement');
+  // une partie non séparée : pas de choix
+  await p.click('#parts button >> nth=0');
+  assert.ok(await p.isHidden('#guitares'));
+  assert.ok(await p.isVisible('#play'));
   assert.deepEqual(erreurs, []);
   await ctx.close();
 });

@@ -13,6 +13,11 @@ export function fusion(a, b) {
     for (const [p, f] of Object.entries(l.figures || {})) if (!figures[p] || (f.date || '') >= (figures[p].date || '')) figures[p] = f;
     out.lecons[id] = { ...x, ...l, etapes, figures };
   }
+  // les niveaux d'oreille réussis : { exercice: { niveau: date } }
+  if (a.oreille || b.oreille) {
+    out.oreille = { ...(a.oreille || {}) };
+    for (const [exo, n] of Object.entries(b.oreille || {})) out.oreille[exo] = { ...(out.oreille[exo] || {}), ...n };
+  }
   return out;
 }
 
@@ -24,8 +29,12 @@ export async function lire(d) {
 
 let file = Promise.resolve();
 // morceau : { etapes: {partie: {etape: date}}, figures: {partie: {...}} } pour une leçon
-export function noter(d, id, morceau) {
-  garder(fusion(locale(), { lecons: { [id]: morceau } }));
+export const noter = (d, id, morceau) => enregistrer(d, { lecons: { [id]: morceau } });
+// un niveau d'oreille réussi
+export const noterOreille = (d, exercice, niveau) => enregistrer(d, { oreille: { [exercice]: { [niveau]: new Date().toISOString().slice(0, 10) } } });
+
+function enregistrer(d, morceau) {
+  garder(fusion(locale(), morceau));
   file = file.then(async () => {
     for (let essai = 0; essai < 3; essai++) {
       try {

@@ -15,7 +15,7 @@ export function el(balise, attributs = {}, ...enfants) {
   return e;
 }
 
-const PAGES = [['./', 'Chansons', 'index'], ['ajouter.html', 'Ajouter', 'ajouter'], ['apprendre.html', 'Apprendre', 'apprendre']];
+const PAGES = [['./', 'Chansons', 'index'], ['ajouter.html', 'Ajouter', 'ajouter'], ['apprendre.html', 'Apprendre', 'apprendre'], ['oreille.html', 'Oreille', 'oreille']];
 export function barre(page) {
   document.body.append(el('nav', { class: 'barre', 'aria-label': 'Les pages de l\'app' },
     ...PAGES.map(([href, nom, id]) => el('a', { href, 'aria-current': id === page ? 'page' : null }, nom))));

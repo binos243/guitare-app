@@ -42,7 +42,8 @@ import { lister } from './js/chansons.js';
 import { annoterLecon, nomNote, nomAccord, roleDansAccord, gamme } from './js/theorie.js';
 import * as A from './js/atelier.js';
 import { Manche, COULEURS } from './js/manche.js';
-import { contexte, pincer, gratter, decoder, Boucle } from './js/son.js';
+import { contexte, pincer, gratter, decoder, additionner, Boucle } from './js/son.js';
+import { guitares, miSolo, pistes, vue } from './js/guitares.js';
 import { lire as lireProgression, noter } from './js/progression.js';
 
 erreursVisibles();
@@ -70,10 +71,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && arr
 let arretBoucle = null;
 
 const SOURCES = {
-  chanson: ['Chanson', () => P.clip], sans: ['Sans guitare', () => P.clip_sans_guitare],
+  chanson: ['Chanson', () => P.clip], sans: ['Sans guitare', () => (renommee() ? 'melange' : P.clip_sans_guitare)],
   basse: ['Basse seule', () => P.clip_basse], simple: ['Groupe imité', () => 'simple'],
 };
+// L'extrait sans mi-solo est fabriqué par l'analyse. Si Aubin a changé le nom des guitares, on le refait ici.
+const renommee = () => P.guitare && P.guitare_enlevee && P.guitare.id !== P.guitare_enlevee;
 async function tampon(chemin) {
+  if (chemin === 'melange') return additionner(await Promise.all(pistes(P).filter(x => x.id !== P.guitare.id).map(x => tampon(x.clip))));
   const c = `${ID}/${chemin}`;
   if (!tampons[c]) tampons[c] = decoder(await d.lireFichier(`lecons/${c}`));
   return tampons[c];
@@ -461,7 +465,7 @@ function atoi(Z) {
   const bF = figure ? el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => { maFigure = !maFigure; bF.setAttribute('aria-pressed', String(maFigure)); } }, 'Entendre aussi ma figure') : null;
   peindre(P7[0]);
   mettre(Z,
-    el('p', {}, P.clip_sans_guitare ? 'La guitare du disque est enlevée : la place est libre, c\'est toi le mi-solo.' : 'Prends ta guitare : l\'accompagnement tourne, tu joues le mi-solo.'),
+    el('p', {}, P.clip_sans_guitare ? (guitares(P).length > 1 ? 'Le mi-solo du disque est enlevé, l\'autre guitare reste : la place est libre, c\'est toi le mi-solo.' : 'La guitare du disque est enlevée : la place est libre, c\'est toi le mi-solo.') : 'Prends ta guitare : l\'accompagnement tourne, tu joues le mi-solo.'),
     el('p', {}, 'Tour 1 : une seule note par accord. Tour 2 : ton geste ou ta figure. Ensuite, change une note à chaque tour. Répéter puis varier un peu, c\'est tout le travail.'),
     L.zone, now, apres, points, compte, m.el, choixAide, bF ? el('div', { class: 'ligne' }, bF) : null, legende(), fin);
 }
@@ -494,6 +498,7 @@ function aller(e, haut = true) {
 /* ---------- choix du morceau ---------- */
 function choisirPartie(id, haut) {
   P = LECON.parties.find(p => p.id === id) || LECON.parties.find(p => p.type === 'boucle') || LECON.parties[0];
+  P = vue(P, miSolo(P));                 // si les guitares sont séparées, on apprend avec les notes du mi-solo seul
   cle = LECON.tonalite; zone = A.zone(P); etat.partie = P.id; $('partie').value = P.id;
   aller(etat.etape, haut);
 }

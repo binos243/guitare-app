@@ -75,7 +75,7 @@
         <a class="bouton" href="lexique.html">Lexique</a>
       </div>
     </details>
-    <p class="soft" style="font-size:13px;margin-top:28px">Version 7</p>
+    <p class="soft" style="font-size:13px;margin-top:28px">Version 8</p>
   </div>
 </main>
 
@@ -193,6 +193,7 @@ function carteChanson(c) {
       ? el('div', { class: 'ligne' },
         el('a', { class: 'bouton principal', href: `lecteur.html?lecon=${id}` }, 'Jouer'),
         el('a', { class: 'bouton', href: `apprendre.html?lecon=${id}` }, 'Apprendre'),
+        el('a', { class: 'bouton', href: `oreille.html?lecon=${id}` }, 'Guitares seules'),
         el('a', { class: 'bouton', href: suivi(c) }, c.etat === 'publiee' ? 'Gérer' : 'Valider'))
       : el('div', { class: 'ligne' }, el('a', { class: 'bouton', href: suivi(c) }, enCours(c) ? 'Voir l\'avancement' : 'Voir le problème')));
 }

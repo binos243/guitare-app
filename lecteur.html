@@ -39,6 +39,8 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
 .parts{display:flex;gap:8px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
 .parts button{flex:1 0 auto;font-size:17px;font-weight:700;min-height:52px;display:grid;line-height:1.15;padding:6px 10px}
 .parts button small{font-weight:500;font-size:13px;opacity:.8}
+#guitares{margin-top:10px}
+#guitares button{flex:1;font-weight:700;padding:0 6px;font-size:15px}
 .secs{display:flex;gap:6px;overflow-x:auto;padding:10px 0 10px;scrollbar-width:none}
 .secs button{flex:none;font-size:15px;white-space:nowrap}
 .alerte{background:#2a2317;border:1px solid #5c4a1c;border-radius:12px;padding:8px 12px;margin:10px 0 0;font-size:14px;color:#ffe9a6}
@@ -50,6 +52,7 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
     <p id="sous-titre">Joue chaque note quand elle touche la ligne jaune.</p>
     <p class="alerte" id="alerte" hidden></p>
     <div class="parts" role="group" aria-label="Partie du morceau" id="parts"></div>
+    <div class="seg" id="guitares" role="group" aria-label="La guitare que je joue" hidden></div>
     <nav class="secs" id="secs" aria-label="Mesures à jouer en boucle"></nav>
   </div>
 </header>
@@ -107,7 +110,7 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
     </div>
     <div class="row">
       <span class="lbl">Son</span>
-      <div class="seg" role="group" aria-label="Son"><button data-src="rec">Disque</button><button data-src="syn">Guitare imitée</button></div>
+      <div class="seg" role="group" aria-label="Son"><button data-src="rec">Disque</button><button data-src="seul">Guitare seule</button><button data-src="syn">Imitée</button></div>
       <button id="metro" aria-pressed="false">Métronome</button>
       <button id="ramp" aria-pressed="false">Accélérer à chaque tour</button>
     </div>
@@ -163,6 +166,7 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
 <script type="module">
 import { Depot, reglages } from './js/github.js';
 import { annoterLecon, analyseRumba, nomNote, TYPES } from './js/theorie.js';
+import * as G from './js/guitares.js';
 {
 const $=id=>document.getElementById(id);
 const NAMES=['Mi aigu','Si','Sol','Ré','La','Mi grave'];
@@ -175,14 +179,18 @@ const FING=['','index','majeur','annulaire','petit doigt'];
 // Données : tout vient de lecon.json (aucune donnée de chanson dans ce fichier).
 const ID=new URLSearchParams(location.search).get('lecon')||'';
 const CLE_ETAT='lecteur.'+ID;
-let LECON=null,PARTS={},SEC=[];
+let LECON=null,PARTS={},SEC=[],DEPOT=null;
+const URLS={},ENCOURS={};
 
-let pk='',sec='M1',speed=0.5,src='rec',metro=false,ramp=true,part='all',mode='flow',hand='fing';
+let pk='',gk='',sec='M1',speed=0.5,src='rec',metro=false,ramp=true,part='all',mode='flow',hand='fing';
 let anime=false,cible=0,pps=30,drag=null,playing=false,phase='idle',ctx=null,timer=null,raf=0,queue=[],anchor=null,nextSlot=0,nextTime=0,countEnd=0,lastBeat=-1,curNote=-1,rel=0,eff='rec',stepIdx=0,tw=0,snip=0;
 const rec=$('rec');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
-const PT=()=>PARTS[pk];
+const PT=()=>PARTS[pk]&&PARTS[pk].vues[gk]||PARTS[pk]&&PARTS[pk].vues[Object.keys(PARTS[pk].vues)[0]];
+// l'extrait à jouer : la chanson, ou la guitare choisie toute seule
+const cheminSon=()=>src==='seul'&&PT().clipSeul||PT().clip;
+const sonPret=()=>src!=='syn'&&URLS[cheminSon()]||null;
 const S=()=>PT().notes.map(([i,n])=>({i,n}));
 const SIXR=()=>PT().P/PT().cases, BASE=()=>PT().base;
 const R=()=>{const s=SEC.find(x=>x[0]===sec)||SEC[0];return {from:s[2],to:s[3],len:s[3]-s[2]};};
@@ -233,7 +241,7 @@ function sched(){
 function start(resume){
   ensure();snip++;cancelAnimationFrame(tw);
   const r=R();playing=true;$('play').textContent='Pause';lastBeat=-1;if(S()[curNote])theorie(S()[curNote]);
-  eff=(src==='rec'&&speed>=0.25&&PT().clipUrl)?'rec':'syn';
+  eff=(speed>=0.25&&sonPret())?'rec':'syn';noteSon();
   if(resume){rel=((rel%r.len)+r.len)%r.len;if(rel>r.len-0.05)rel=0;}
   if(eff==='rec'){
     setRate(speed);rec.preservesPitch=true;rec.webkitPreservesPitch=true;
@@ -250,9 +258,15 @@ function start(resume){
   loop();
 }
 function stop(){playing=false;phase='idle';clearInterval(timer);cancelAnimationFrame(raf);rec.pause();queue=[];$('play').textContent='Jouer';draw();if(PT()&&S()[curNote])theorie(S()[curNote]);}
+// pourquoi c'est la guitare imitée qui joue, quand ce n'est pas un choix
+function noteSon(){
+  const lent=src!=='syn'&&speed<0.25,attente=src!=='syn'&&!lent&&!sonPret();
+  $('slow').hidden=!lent&&!attente;
+  $('slow').textContent=lent?'Sous 25 %, c\'est la guitare imitée qui joue : le son du disque devient flou si lent.':'Le son du disque se charge encore : en attendant, c\'est la guitare imitée qui joue.';
+}
 function setSpeed(v){
   speed=Math.round(v*100)/100;$('speed').value=Math.round(speed*100);$('spdl').textContent=`Vitesse ${Math.round(speed*100)} %`;
-  $('slow').hidden=!(src==='rec'&&speed<0.25);
+  noteSon();
   if(playing&&eff==='rec'){if(speed<0.25){stop();start(true);}else setRate(speed);}
   save();
 }
@@ -301,7 +315,7 @@ function goStep(k,dir,sound){
 }
 function hear(k){
   ensure();const ns=inSec(),r=R(),st=ns[k];if(!st)return;
-  if(src==='syn'||!PT().clipUrl){rec.pause();pluck(st.n,ctx.currentTime+0.03);return;}
+  if(!sonPret()){rec.pause();pluck(st.n,ctx.currentTime+0.03);return;}
   const nx=ns[k+1]?ns[k+1].i:r.to;
   const a=Math.max(0,BASE()+st.i*SIXR()-0.03),b=Math.max(a+0.2,BASE()+nx*SIXR()+0.02);
   const tok=++snip;rec.pause();setRate(0.5);rec.preservesPitch=true;rec.webkitPreservesPitch=true;rec.currentTime=a;
@@ -466,25 +480,37 @@ function paint(){
   set('[data-pk]','pk',pk);set('[data-sec]','sec',sec);set('[data-src]','src',src);set('[data-part]','part',part);set('[data-mode]','mode',mode);set('[data-hand]','hand',hand);
   $('metro').setAttribute('aria-pressed',String(metro));$('ramp').setAttribute('aria-pressed',String(ramp));
   $('partrow').hidden=hand==='pick';
-  $('slow').hidden=!(src==='rec'&&speed<0.25);
+  noteSon();
   cv.setAttribute('aria-label',mode==='step'?'Les notes une par une : touche pour passer à la suivante':'Les notes qui défilent vers la ligne jaune');
   const choisi=document.querySelector('#secs [aria-pressed="true"]');
   if(choisi)$('secs').scrollLeft=Math.max(0,choisi.offsetLeft-$('secs').clientWidth/2+choisi.offsetWidth/2);
   const pc=document.querySelector('#parts [aria-pressed="true"]');
   if(pc)$('parts').scrollLeft=Math.max(0,pc.offsetLeft-$('parts').clientWidth/2+pc.offsetWidth/2);
   $('alerte').hidden=PT().confiance!=='faible';
-  $('alerte').textContent=`« ${PT().name} » n'est joué qu'une fois dans la chanson : les notes sont relevées sans comparaison, vérifie-les à l'oreille.`;
+  $('alerte').textContent=PT().type==='boucle'?'Cette guitare change à chaque tour : ses notes viennent d\'un seul passage. Mets le son sur « Guitare seule » et vérifie-les à l\'oreille.':`« ${PT().name} » n'est joué qu'une fois dans la chanson : les notes sont relevées sans comparaison, vérifie-les à l'oreille.`;
+  const vues=Object.entries(PARTS[pk].vues);
+  $('guitares').hidden=vues.length<2;$('guitares').replaceChildren(...vues.map(([k,v])=>{const b=document.createElement('button');b.dataset.gk=k;b.textContent=v.guitare;b.setAttribute('aria-pressed',String(v===PT()));return b;}));
   for(const l of ['lien-apprendre','btn-apprendre'])$(l).href=`apprendre.html?lecon=${encodeURIComponent(ID)}${PT().type==='boucle'?'&partie='+encodeURIComponent(pk):''}`;
   legend();
 }
-function save(){try{localStorage.setItem(CLE_ETAT,JSON.stringify({pk,sec,speed,src,metro,ramp,part,mode,hand,stepIdx}));}catch(e){}}
-function loadClip(){const u=PT().clipUrl;if(u&&rec.src!==u){rec.src=u;rec.load();}}
+function save(){try{localStorage.setItem(CLE_ETAT,JSON.stringify({pk,gk,sec,speed,src,metro,ramp,part,mode,hand,stepIdx}));}catch(e){}}
+// extraits audio : lus dans le dépôt privé avec la clé, gardés en mémoire
+function charge(c){
+  if(!c||URLS[c]||!DEPOT)return Promise.resolve();
+  return ENCOURS[c]=ENCOURS[c]||DEPOT.lireFichier(`lecons/${ID}/${c}`).then(b=>{URLS[c]=URL.createObjectURL(b);}).catch(()=>{}).finally(()=>{delete ENCOURS[c];});
+}
+function loadClip(){
+  const poser=()=>{const u=URLS[cheminSon()];if(u&&rec.src!==u&&!playing){rec.src=u;rec.load();}noteSon();};
+  poser();
+  for(const c of [cheminSon(),PT().clip,PT().clipSeul])charge(c).then(poser);
+}
 function reset(){cancelAnimationFrame(tw);anime=false;rel=0;curNote=-1;stepIdx=0;if(mode==='step')goStep(0,0,false);else draw();}
-$('parts').addEventListener('click',e=>{const b=e.target.closest('[data-pk]');if(!b)return;stop();snip++;pk=b.dataset.pk;sec='M1';buildSec();loadClip();paint();reset();save();});
+$('parts').addEventListener('click',e=>{const b=e.target.closest('[data-pk]');if(!b)return;stop();snip++;pk=b.dataset.pk;if(!PARTS[pk].vues[gk])gk=Object.keys(PARTS[pk].vues)[0];sec='M1';buildSec();loadClip();paint();reset();save();});
+$('guitares').addEventListener('click',e=>{const b=e.target.closest('[data-gk]');if(!b||b.dataset.gk===gk)return;stop();snip++;gk=b.dataset.gk;loadClip();paint();reset();save();});
 $('secs').addEventListener('click',e=>{const b=e.target.closest('[data-sec]');if(!b)return;const was=playing;stop();sec=b.dataset.sec;paint();reset();save();if(was)start();});
 $('play').addEventListener('click',()=>{try{playing?stop():start(rel>0.01);}catch(e){stop();}});
 $('speed').addEventListener('input',e=>setSpeed(+e.target.value/100));
-document.querySelectorAll('[data-src]').forEach(b=>b.addEventListener('click',()=>{const was=playing;stop();snip++;src=b.dataset.src;paint();save();if(was)start(true);}));
+document.querySelectorAll('[data-src]').forEach(b=>b.addEventListener('click',()=>{const was=playing;stop();snip++;src=b.dataset.src;loadClip();paint();save();if(was)start(true);}));
 document.querySelectorAll('[data-part]').forEach(b=>b.addEventListener('click',()=>{part=b.dataset.part;paint();draw();save();}));
 document.querySelectorAll('[data-hand]').forEach(b=>b.addEventListener('click',()=>{hand=b.dataset.hand;if(hand==='pick')part='all';paint();draw();neck();save();}));
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{if(mode===b.dataset.mode)return;stop();snip++;mode=b.dataset.mode;paint();if(mode==='step'){goStep(0,0,true);}else{rel=0;curNote=-1;draw();}save();}));
@@ -552,7 +578,7 @@ function piedDePage(L){
 async function charger(){
   const r=reglages();
   if(!r){location.replace('./');return;}
-  const d=new Depot(r);
+  const d=DEPOT=new Depot(r);
   try{
     LECON=annoterLecon(await d.lireJSON(`lecons/${ID}/lecon.json`));  // théorie toujours à jour
   }catch(e){
@@ -564,30 +590,32 @@ async function charger(){
   $('titre').textContent=LECON.chanson+' · la guitare';
   $('sous-titre').textContent=`${LECON.artiste||''}. Joue chaque note quand elle touche la ligne jaune.`;
   for(const pa of LECON.parties){
-    PARTS[pa.id]={
-      name:pa.nom,type:pa.type,confiance:pa.confiance,cases:pa.cases,mesures:pa.mesures,bpm:pa.tempo,P:pa.duree_cycle,base:pa.clip_debut,
+    const commun={
+      name:pa.nom,type:pa.type,cases:pa.cases,mesures:pa.mesures,bpm:pa.tempo,P:pa.duree_cycle,base:pa.clip_debut,
       sub:pa.accords.map(a=>a.nom).filter((x,i,arr)=>arr.indexOf(x)===i).slice(0,3).join(' puis '),
       chords:pa.accords.map(a=>[a.de,a.a,a.nom]),accords:pa.accords,
-      notes:pa.notes.map(n=>[n.grille,n.sons.map(s=>[s.corde,s.case,s.doigt])]),
-      info:new Map(pa.notes.map(n=>[n.grille,n])),
-      clip:pa.clip,clipUrl:null,
+      clip:pa.clip,
     };
+    // une vue par guitare séparée (le mi-solo d'abord), puis toutes ensemble
+    const vue=(guitare,confiance,notes,clipSeul)=>({...commun,guitare,confiance,clipSeul,notes:notes.map(n=>[n.grille,n.sons.map(s=>[s.corde,s.case,s.doigt])]),info:new Map(notes.map(n=>[n.grille,n]))});
+    const vues={};
+    for(const g of G.guitares(pa))if(g.notes.length)vues[g.id]=vue(g.nom,g.confiance,g.notes,g.clip);
+    vues.toutes=vue('Ensemble',pa.confiance,pa.notes,pa.clip_guitare);
+    PARTS[pa.id]={...commun,vues};
   }
   $('parts').innerHTML='';
   for(const [k,pa] of Object.entries(PARTS)){const b=document.createElement('button');b.dataset.pk=k;b.append(pa.name);const s=document.createElement('small');s.textContent=pa.sub;b.append(s);$('parts').append(b);}
   fiche(LECON);piedDePage(LECON);
   let etat={};try{etat=JSON.parse(localStorage.getItem(CLE_ETAT))||{};}catch(e){}
   boot(etat);
-  // extraits audio : lus dans le dépôt privé avec la clé, gardés en mémoire
-  await Promise.all(Object.values(PARTS).map(async pa=>{
-    if(!pa.clip)return;
-    try{pa.clipUrl=URL.createObjectURL(await d.lireFichier(`lecons/${ID}/${pa.clip}`));}catch(e){pa.clipUrl=null;}
-  }));
+  await Promise.all(Object.values(PARTS).map(pa=>charge(pa.clip)));
   loadClip();
 }
 function boot(d){
   const premiere=Object.keys(PARTS).find(k=>PARTS[k].type==='boucle')||Object.keys(PARTS)[0];
-  pk=PARTS[d?.pk]?d.pk:premiere;sec=d?.sec||'M1';src=d?.src==='syn'?'syn':'rec';metro=!!d?.metro;ramp=d?.ramp??true;
+  const q=new URLSearchParams(location.search);
+  pk=[q.get('partie'),d?.pk].find(k=>PARTS[k])||premiere;gk=q.get('guitare')||d?.gk||'';if(!PARTS[pk].vues[gk])gk=Object.keys(PARTS[pk].vues)[0];
+  sec=d?.sec||'M1';src=['syn','seul'].includes(d?.src)?d.src:'rec';metro=!!d?.metro;ramp=d?.ramp??true;
   part=['all','P','F'].includes(d?.part)?d.part:'all';mode='flow';hand=d?.hand==='pick'?'pick':'fing';
   buildSec();loadClip();setSpeed(d?.speed??0.5);paint();size();
 }

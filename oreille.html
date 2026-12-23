@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1218">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi-solo">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Travailler l'oreille</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="band" style="padding-top:max(16px,env(safe-area-inset-top))">
+  <div class="wrap">
+    <h1>Travailler l'oreille</h1>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap">
+    <div class="morceau" id="morceau">
+      <div id="r-source" hidden><label class="visuel-cache" for="source">Chanson</label><select id="source"></select></div>
+      <div id="r-partie" hidden><label class="visuel-cache" for="partie">Partie</label><select id="partie"></select></div>
+    </div>
+    <nav class="exos" id="nav" aria-label="Les exercices"></nav>
+    <section class="etape" id="etape"><p class="soft">Chargement...</p></section>
+  </div>
+</main>
+
+<script type="module">
+import { $, el, barre, depot, messageReseau, erreursVisibles } from './js/commun.js';
+import { lister } from './js/chansons.js';
+import { annoterLecon, nomNote, nomTonalite, roleDansAccord } from './js/theorie.js';
+import * as A from './js/atelier.js';
+import * as O from './js/oreille.js';
+import * as G from './js/guitares.js';
+import { Manche } from './js/manche.js';
+import { contexte, pincer, gratter, decoder, Melangeur, jouerMorceau } from './js/son.js';
+import { lire as lireProgression, noterOreille } from './js/progression.js';
+
+erreursVisibles();
+barre('oreille');
+const d = depot();
+const CLE = 'guitare.oreille';
+const param = new URLSearchParams(location.search);
+let etat = {}; try { etat = JSON.parse(localStorage.getItem(CLE)) || {}; } catch { /* premier passage */ }
+const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch { /* tant pis */ } };
+etat.niveaux = etat.niveaux || {};
+
+const DO = { tonique: 0, mode: 'majeur', nom: 'Do majeur' };
+let ID = '', LECON = null, P = null, cle = DO, prog = { lecons: {} };
+const lecons = {}, blobs = {}, tampons = {}, points = {};
+const nom = h => nomNote(h, cle);
+
+/* ---------- le son ---------- */
+let arrets = [], jeton = 0;
+function taire() { jeton++; for (const f of arrets) f(); arrets = []; }
+addEventListener('pagehide', taire);
+document.addEventListener('visibilitychange', () => { if (document.hidden) taire(); });
+const fichier = clip => { const c = `${ID}/${clip}`; return (blobs[c] = blobs[c] || d.lireFichier(`lecons/${c}`).catch(e => { delete blobs[c]; throw e; })); };
+async function tampon(clip) {
+  const c = `${ID}/${clip}`;
+  if (!tampons[c]) tampons[c] = decoder(await fichier(clip));
+  return tampons[c];
+}
+const imite = (hauteurs, ecart = 0.42, ensemble = false) => {
+  taire();
+  const t = contexte().currentTime + 0.06;
+  hauteurs.forEach((h, i) => pincer(h, ensemble ? t : t + i * ecart, 0.55));
+};
+
+/* ---------- morceaux d'affichage ---------- */
+function zoneRetour() {
+  const z = el('p', { class: 'retour', 'aria-live': 'polite' }, '');
+  return { z, dire(ok, t) { z.className = 'retour ' + (ok === null ? '' : ok ? 'oui' : 'non'); z.textContent = t; } };
+}
+// Garde sous les yeux ce qui vient d'apparaître (la barre du bas en cache une partie).
+const voir = e => e.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+// Les niveaux d'un exercice, et les cinq points à remplir.
+function niveaux(exo, liste, choisir) {
+  const faits = () => (prog.oreille || {})[exo] || {};
+  let n = etat.niveaux[exo];
+  if (n === undefined) { n = liste.findIndex((_, k) => !faits()[k + 1]); if (n < 0) n = liste.length - 1; }
+  n = Math.min(n, liste.length - 1);
+  const pts = () => points[`${exo}-${n}`] || 0;
+  const boutons = liste.map((_, k) => el('button', { type: 'button', 'aria-label': `Niveau ${k + 1}`, onclick: () => { n = k; etat.niveaux[exo] = k; garder(); taire(); peindre(); choisir(n); } }, String(k + 1)));
+  const jauge = el('div', { class: 'points' }), but = el('p', { class: 'soft' });
+  function peindre() {
+    boutons.forEach((b, k) => { b.setAttribute('aria-pressed', String(k === n)); b.classList.toggle('reussie', !!faits()[k + 1]); });
+    but.textContent = `Niveau ${n + 1}. ${liste[n]}`;
+    jauge.replaceChildren(...Array.from({ length: O.A_REUSSIR }, (_, i) => el('i', { class: i < pts() ? 'on' : '' })));
+    jauge.setAttribute('role', 'img'); jauge.setAttribute('aria-label', `${pts()} sur ${O.A_REUSSIR}`);
+  }
+  peindre();
+  return {
+    zone: el('div', {}, el('div', { class: 'niveaux', role: 'group', 'aria-label': 'Niveaux' }, ...boutons), but, jauge),
+    get n() { return n; },
+    // renvoie la phrase à ajouter si le niveau vient d'être réussi
+    noter(juste) {
+      points[`${exo}-${n}`] = O.avancer(pts(), juste);
+      let mot = '';
+      if (pts() === O.A_REUSSIR) {
+        points[`${exo}-${n}`] = 0;
+        prog.oreille = prog.oreille || {}; prog.oreille[exo] = { ...faits(), [n + 1]: 'fait' };
+        noterOreille(d, exo, n + 1);
+        mot = n + 1 < liste.length ? ` Niveau ${n + 1} réussi : passe au suivant.` : ' Dernier niveau réussi.';
+      }
+      peindre();
+      return mot;
+    },
+  };
+}
+const boutonEcoute = (texte, faire, principal = true) => el('button', { type: 'button', class: principal ? 'principal' : null, onclick: faire }, texte);
+
+const sansPistes = () => el('div', { class: 'carte' },
+  el('p', {}, el('b', {}, 'Cette chanson a été analysée avant la séparation des guitares.')),
+  el('p', {}, 'Relance son analyse pour les entendre une par une. Compte une dizaine de minutes.'),
+  el('div', { class: 'ligne' }, el('a', { class: 'bouton principal', href: `ajouter.html?suivi=${encodeURIComponent(ID)}` }, 'Relancer l\'analyse')));
+const sansChanson = () => el('div', { class: 'carte' }, el('p', {}, 'Il faut une chanson analysée pour cet exercice.'), el('div', { class: 'ligne' }, el('a', { class: 'bouton principal', href: 'ajouter.html' }, 'Ajouter une chanson')));
+
+/* ---------- 1. écouter chaque guitare ---------- */
+function mixeur(Z) {
+  if (!P) { Z.append(sansChanson()); return; }
+  const L = G.pistes(P), guits = L.filter(x => x.guitare);
+  if (!L.length) { Z.append(sansPistes()); return; }
+  const separees = guits.length > 1;
+  const volume = Object.fromEntries(L.map(x => [x.id, 1])), coupee = new Set();
+  let seules = new Set(), M = null;
+  const reels = () => Object.fromEntries(L.map(x => [x.id, coupee.has(x.id) || (seules.size && !seules.has(x.id)) ? 0 : volume[x.id]]));
+  const ou = el('p', { class: 'ou', 'aria-live': 'off' }, '');
+  const lignes = L.map(x => {
+    const seule = el('button', { type: 'button', 'aria-label': `${x.nom} seule`, 'data-seule': x.id, onclick: () => { seules = seules.size === 1 && seules.has(x.id) ? new Set() : new Set([x.id]); coupee.delete(x.id); peindre(); if (!M) jouer(); } }, 'Seule');
+    const couper = el('button', { type: 'button', 'aria-label': `Couper ${x.nom}`, 'data-couper': x.id, onclick: () => { if (coupee.has(x.id)) coupee.delete(x.id); else coupee.add(x.id); seules.delete(x.id); peindre(); } }, 'Couper');
+    const v = el('input', { type: 'range', min: '0', max: '100', step: '5', value: '100', 'aria-label': `Volume : ${x.nom}`, oninput: e => { volume[x.id] = e.target.value / 100; peindre(); } });
+    const place = x.guitare && x.place !== undefined ? G.placeEnMots(x.place) : '';
+    return { x, seule, couper, z: el('div', { class: 'piste', 'data-piste': x.id }, el('div', {}, el('b', {}, x.nom), place ? el('small', {}, place) : null), v, seule, couper) };
+  });
+  const groupes = [['Tout', () => L], ['Les guitares', () => guits], ...(guits.some(x => x.role === 'mi-solo') ? [['Sans le mi-solo', () => L.filter(x => x.role !== 'mi-solo')]] : [])];
+  const boutonsG = groupes.map(([t, f]) => el('button', { type: 'button', onclick: () => { const g = f(); coupee.clear(); seules = g.length === L.length ? new Set() : new Set(g.map(x => x.id)); peindre(); if (!M) jouer(); } }, t));
+  function peindre() {
+    const r = reels(), audibles = L.filter(x => !coupee.has(x.id) && (!seules.size || seules.has(x.id))).map(x => x.id).join();
+    for (const l of lignes) {
+      l.seule.setAttribute('aria-pressed', String(seules.size === 1 && seules.has(l.x.id)));
+      l.couper.setAttribute('aria-pressed', String(coupee.has(l.x.id)));
+      l.z.classList.toggle('muette', !r[l.x.id]);
+    }
+    boutonsG.forEach((b, k) => b.setAttribute('aria-pressed', String(groupes[k][1]().map(x => x.id).join() === audibles)));
+    if (M) M.regler(r);
+  }
+  const b = el('button', { type: 'button', class: 'principal grand', id: 'btn-mixeur', onclick: () => (M ? taire() : jouer()) }, 'Écouter');
+  async function jouer() {
+    taire(); contexte();
+    const mon = jeton; b.disabled = true; b.textContent = 'Chargement...';
+    let faits = 0, T;
+    try {
+      T = await Promise.all(L.map(async x => { const t = await tampon(x.clip); if (mon === jeton) b.textContent = `Chargement : ${++faits} sur ${L.length}`; return { id: x.id, tampon: t }; }));
+    } catch {
+      if (mon !== jeton) return;
+      b.disabled = false; b.textContent = 'Écouter'; ou.textContent = 'Son introuvable : vérifie la connexion, puis réessaie.'; return;
+    }
+    if (mon !== jeton) { b.disabled = false; if (!M) b.textContent = 'Écouter'; return; }
+    b.disabled = false; b.textContent = 'Arrêter';
+    let der = '';
+    M = new Melangeur({ pistes: T, debut: P.clip_debut || 0, duree: P.duree_cycle, surTemps: part => {
+      const c = Math.floor(part * P.cases), a = P.accords.find(y => c >= y.de && c < y.a), t = `Mesure ${Math.floor(c / 16) + 1}${a ? ` : ${a.nom}` : ''}`;
+      if (t !== der) { der = t; ou.textContent = t; }
+    } }).jouer(reels());
+    arrets.push(() => { M.arreter(); M = null; b.textContent = 'Écouter'; ou.textContent = ''; });
+  }
+  peindre();
+  Z.append(...[
+    el('p', {}, separees ? `${guits.length} guitares jouent ici. Écoute-les ensemble, puis chacune seule, puis coupe-en une : ton oreille apprend à la suivre dans le mélange.`
+      : 'Dans cette partie, l\'analyse n\'a pas pu séparer les guitares : une seule joue, ou elles sont au même endroit du disque. Tu les entends ensemble.'),
+    b, ou, el('div', { class: 'cote', role: 'group', 'aria-label': 'Ce que j\'écoute' }, ...boutonsG),
+    el('div', { style: 'margin-top:10px' }, ...lignes.map(l => l.z)),
+  ]);
+  if (!separees) return;
+  Z.append(el('div', { class: 'carte' }, el('b', {}, 'Comment les reconnaître'),
+    ...guits.map(x => el('p', {}, el('b', {}, `${x.nom} : `), `${G.RECONNAITRE[x.role]}.`)),
+    el('div', { class: 'ligne' }, ...guits.map(x => el('a', { class: 'bouton', href: `lecteur.html?lecon=${encodeURIComponent(ID)}&partie=${encodeURIComponent(P.id)}&guitare=${x.id}` }, `Jouer : ${x.nom}`)))));
+  Z.append(corriger());
+}
+// Les noms sont une proposition de l'analyse : Aubin les corrige ici.
+function corriger() {
+  const mot = el('p', { class: 'soft', 'aria-live': 'polite' }, '');
+  const lignes = G.guitares(P).map(g => {
+    const s = el('select', { id: `role-${g.id}` }, ...Object.entries(G.ROLES).map(([v, t]) => el('option', { value: v, selected: v === g.role }, t)));
+    s.addEventListener('change', async () => {
+      s.disabled = true; mot.className = 'soft'; mot.textContent = 'Enregistrement...';
+      try {
+        const frais = await d.lireJSON(`lecons/${ID}/lecon.json`);
+        G.renommer(frais, P.id, g.id, s.value);
+        await d.ecrireJSON(`lecons/${ID}/lecon.json`, frais, `Guitare renommée : ${LECON.chanson}, ${P.nom}`);
+        G.renommer(LECON, P.id, g.id, s.value);
+        aller('mixeur', false);
+      } catch (e) { s.disabled = false; s.value = g.role; mot.className = 'ko'; mot.textContent = messageReseau(e); }
+    });
+    return el('div', {}, el('label', { for: s.id }, `La guitare ${G.placeEnMots(g.place)} (${g.nom})`), s);
+  });
+  return el('details', {}, el('summary', {}, 'Un nom est faux ? Corrige-le'), el('p', { class: 'soft' }, 'L\'analyse propose un nom à chaque guitare. C\'est ton oreille qui décide.'), ...lignes, mot);
+}
+
+/* ---------- 2. qui joue ? ---------- */
+function qui(Z) {
+  if (!P) { Z.append(sansChanson()); return; }
+  const toutes = G.pistes(P);
+  if (!toutes.length) { Z.append(sansPistes()); return; }
+  const L = toutes.filter(x => x.guitare || x.id === 'basse' || (toutes.filter(y => y.guitare).length < 2 && x.id === 'voix'));
+  const N = niveaux('qui', ['Un seul instrument joue. Lequel ?', 'Tout le groupe joue, sauf un. Lequel manque ?'], () => preparer());
+  const { z: r, dire } = zoneRetour(), rep = el('div', { class: 'reponses' }), apres = el('div', { class: 'ligne' });
+  const nb = Math.max(1, Math.floor(P.mesures / 2)), dm = P.duree_cycle / nb;
+  let T = null, F = null, q = null, repondu = false;
+  const ecoute = boutonEcoute('Écouter', () => jouer());
+  ecoute.classList.add('grand'); ecoute.id = 'btn-ecoute';
+  async function charger() {
+    if (T) return true;
+    contexte(); taire(); const mon = jeton; ecoute.disabled = true; ecoute.textContent = 'Chargement...';
+    try {
+      const t = Object.fromEntries(await Promise.all(toutes.map(async x => [x.id, await tampon(x.clip)])));
+      if (mon !== jeton) return false;
+      T = t;
+      F = Object.fromEntries(toutes.map(x => [x.id, O.forces(t[x.id].getChannelData(0), t[x.id].sampleRate, P.clip_debut || 0, P.duree_cycle, nb)]));
+      return true;
+    } catch { if (mon === jeton) dire(false, 'Son introuvable : vérifie la connexion, puis réessaie.'); return false; }
+    finally { ecoute.disabled = false; ecoute.textContent = 'Écouter'; }
+  }
+  function tirer() {
+    const total = Array.from({ length: nb }, (_, m) => Math.hypot(...toutes.map(x => F[x.id][m])));
+    const possibles = L.flatMap(x => O.endroits(F[x.id], N.n ? total : null).map(m => ({ x, m })));
+    const autres = possibles.filter(p => !q || p.x.id !== q.x.id || p.m !== q.m);
+    const ids = [...new Set(autres.map(p => p.x.id))], id = ids[Math.floor(Math.random() * ids.length)], c = autres.filter(p => p.x.id === id);
+    q = c[Math.floor(Math.random() * c.length)] || null;
+  }
+  const jouerPistes = ids => { taire(); arrets.push(jouerMorceau(ids.map(i => T[i]), (P.clip_debut || 0) + q.m * dm, dm)); };
+  const voulues = () => (N.n ? toutes.filter(x => x.id !== q.x.id).map(x => x.id) : [q.x.id]);
+  async function jouer() {
+    if (!await charger()) return;
+    if (!q) { tirer(); if (!q) { dire(false, 'Cet extrait est trop calme pour l\'exercice : choisis une autre partie.'); return; } rep.dataset.reponse = q.x.id; }
+    jouerPistes(voulues());
+    ecoute.textContent = 'Réécouter';
+    if (!repondu) rep.querySelectorAll('button').forEach(b => { b.disabled = false; });
+  }
+  function preparer() {
+    q = null; repondu = false; delete rep.dataset.reponse; apres.replaceChildren(); ecoute.textContent = 'Écouter';
+    rep.replaceChildren(...L.map(x => el('button', { type: 'button', 'data-qui': x.id, disabled: true, onclick: () => repondre(x) }, x.nom)));
+    dire(null, 'Lance l\'extrait, puis réponds. Tu peux le réécouter autant que tu veux.');
+  }
+  function repondre(x) {
+    if (repondu || !q) return;
+    repondu = true;
+    const ok = x.id === q.x.id, mot = N.noter(ok), v = q.x;
+    rep.querySelectorAll('button').forEach(b => { b.disabled = true; if (b.dataset.qui === v.id) b.classList.add('bonne'); else if (b.dataset.qui === x.id) b.classList.add('fausse'); });
+    const repere = `${v.nom} : ${G.RECONNAITRE[v.role]}`;
+    dire(ok, (ok ? `Oui. ${repere}.` : N.n ? `Non, il manquait autre chose. ${repere}. Compare « Avec tout » et « Réécouter ».` : `Non. ${repere}. Compare les deux.`) + mot);
+    apres.replaceChildren(...[
+      N.n ? boutonEcoute('Avec tout', () => jouerPistes(toutes.map(y => y.id)), false) : null,
+      N.n ? boutonEcoute(`Écouter : ${v.nom}`, () => jouerPistes([v.id]), false) : null,
+      !ok && !N.n ? boutonEcoute(`Écouter : ${x.nom}`, () => jouerPistes([x.id]), false) : null,
+      boutonEcoute('Suivant', () => { preparer(); jouer(); voir(ecoute); }),
+    ].filter(Boolean));
+    apres.lastChild.id = 'btn-suivant'; voir(apres);
+  }
+  preparer();
+  Z.append(...[N.zone, L.filter(x => x.guitare).length < 2 ? el('p', { class: 'soft' }, 'Ici, les guitares ne sont pas séparées : elles comptent pour une seule réponse.') : null, ecoute, rep, r, apres].filter(Boolean));
+}
+
+/* ---------- 3. rejouer la phrase ---------- */
+function phrase(Z) {
+  if (!P) { Z.append(sansChanson()); return; }
+  const G0 = G.guitares(P), sures = G0.filter(g => g.confiance !== 'faible'), liste = sures.length ? sures : [null];
+  let g = liste[0], V = G.vue(P, g), zone = A.zone(V), source = 'imite';
+  const clip = () => (g ? g.clip : P.clip_guitare), pas = P.duree_cycle / P.cases;
+  const possibles = n => { for (let k = n + 2; k >= 2; k--) { const l = O.phrases(V, zone, k); if (l.length) return l; } return []; };
+  const N = niveaux('phrase', ['Deux notes.', 'Trois notes.', 'Quatre notes.', 'Cinq notes.', 'Six notes.'], () => nouvelle());
+  const { z: r, dire } = zoneRetour(), q = el('p', { class: 'question' }), apres = el('div', { class: 'ligne' });
+  const montre = el('button', { type: 'button', id: 'btn-montre', hidden: true, onclick: () => { aide = true; poser(F.notes[k].hauteur, 'Je te la montre. '); } }, 'Montre-moi cette note');
+  let F = null, k = 1, erreurs = 0, aide = false, fini = false, marques = [];
+  const m = new Manche(el('div'), zone, c => {
+    pincer(c.hauteur);
+    if (!F || fini) return;
+    const a = O.avisNote(c.hauteur, F.notes[k].hauteur, F.notes[k - 1].hauteur, cle);
+    if (!a.ok) { erreurs++; dire(false, a.texte); montre.hidden = erreurs < 2; return; }
+    poser(c.hauteur, 'Oui. ', c);
+  });
+  const accordDe = grille => P.accords.find(a => grille >= a.de && grille < a.a);
+  function marquer(n, ou) {
+    const a = accordDe(n.grille);
+    marques = [...marques.map(x => ({ ...x, actif: false })), { corde: (ou || n).corde, case: (ou || n).case, texte: nom(n.hauteur), role: (a && roleDansAccord(n.hauteur, a.fondamentale, a.type)) || 'autre', actif: true }];
+    m.montrer(marques);
+  }
+  function poser(hauteur, debut, ou) {
+    marquer(F.notes[k], ou); k++; montre.hidden = true;
+    if (k < F.notes.length) { dire(true, `${debut}${nom(hauteur)}. Cherche la note ${k + 1} sur ${F.notes.length}.`); return; }
+    fini = true;
+    const juste = !aide && erreurs <= 2, mot = N.noter(juste);
+    const roles = F.notes.map(n => { const a = accordDe(n.grille), ro = a && roleDansAccord(n.hauteur, a.fondamentale, a.type); return `${nom(n.hauteur)}${ro ? ` (${ro} de ${a.nom})` : ' (de passage)'}`; });
+    dire(true, `La phrase : ${roles.join(', ')}.${juste ? '' : ' Tu as eu besoin d\'aide : ce tour ne compte pas.'}${mot}`);
+    q.textContent = 'Maintenant, joue-la sur ta guitare sans regarder l\'écran.';
+    apres.replaceChildren(boutonEcoute('Phrase suivante', () => { nouvelle(); jouer(1); voir(m.el); }));
+    apres.firstChild.id = 'btn-suivant'; voir(apres);
+  }
+  function nouvelle() {
+    const l = possibles(N.n), avant = F;
+    apres.replaceChildren(); montre.hidden = true; fini = false; aide = false; erreurs = 0; k = 1; marques = [];
+    if (!l.length) { F = null; m.montrer([]); q.textContent = 'Pas de phrase assez simple dans cette partie : choisis-en une autre.'; dire(null, ''); return; }
+    const autres = l.filter(x => !avant || x.de !== avant.de);
+    F = (autres.length ? autres : l)[Math.floor(Math.random() * (autres.length || l.length))];
+    m.el.dataset.phrase = F.notes.map(n => n.hauteur).join(' ');
+    marquer(F.notes[0]);
+    q.textContent = `${F.notes.length} notes. La première est ${nom(F.notes[0].hauteur)} : touche la suite sur le manche.`;
+    dire(null, 'Écoute, chante-la dans ta tête, puis cherche.');
+  }
+  async function jouer(vitesse) {
+    if (!F) return;
+    if (source === 'imite' || vitesse < 1) {
+      taire(); const t = contexte().currentTime + 0.06, e = Math.max(pas, 0.1) / vitesse;
+      F.notes.forEach(n => pincer(n.hauteur, t + (n.grille - F.de) * e, 0.55));
+      return;
+    }
+    contexte(); taire(); const mon = jeton;
+    try { const t = await tampon(clip()); if (mon === jeton) arrets.push(jouerMorceau(t, (P.clip_debut || 0) + F.de * pas - 0.03, (F.a - F.de) * pas)); } catch { dire(false, 'Son introuvable : vérifie la connexion, puis réessaie.'); }
+  }
+  const seg = el('div', { class: 'cote', role: 'group', 'aria-label': 'Son' }, ...[['imite', 'Guitare imitée'], ['disque', 'Guitare du disque']].map(([v, t]) => el('button', { type: 'button', 'data-son': v, 'aria-pressed': String(v === source), onclick: e => {
+    source = v; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); jouer(1);
+  } }, t)));
+  const choixG = liste.length > 1 ? el('div', { class: 'cote', role: 'group', 'aria-label': 'Guitare' }, ...liste.map(x => el('button', { type: 'button', 'aria-pressed': String(x === g), onclick: e => {
+    g = x; V = G.vue(P, g); zone = m.zone = A.zone(V); choixG.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); F = null; nouvelle();
+  } }, x.nom))) : null;
+  nouvelle();
+  Z.append(...[
+    el('p', {}, `Un petit bout ${g ? `du ${g.nom.toLowerCase()}` : 'de la guitare'} de cette chanson. Tu l'entends, tu le retrouves. C'est comme ça qu'on relève une partie sans l'app.`),
+    N.zone, choixG, el('div', { class: 'ligne' }, boutonEcoute('Écouter', () => jouer(1)), boutonEcoute('Plus lentement', () => jouer(0.45), false)), seg, q, m.el, r, montre, apres,
+  ].filter(Boolean));
+}
+
+/* ---------- 4. les intervalles ---------- */
+function intervalles(Z) {
+  const N = niveaux('intervalles', O.NIVEAUX_INTERVALLES.map(x => x.but), () => preparer());
+  const { z: r, dire } = zoneRetour(), rep = el('div', { class: 'reponses' }), apres = el('div', { class: 'ligne' });
+  const zone = { de: 0, a: 5 }, m = new Manche(el('div'), zone, c => pincer(c.hauteur));
+  let q = null, repondu = false;
+  function preparer() {
+    q = O.questionIntervalle(N.n, cle, undefined, q); repondu = false; apres.replaceChildren(); m.montrer([]);
+    rep.dataset.reponse = String(q.demi);
+    rep.replaceChildren(...q.choix.map(x => el('button', { type: 'button', 'data-demi': String(x), onclick: () => repondre(x) }, O.INTERVALLES[x].court)));
+    dire(null, 'Écoute les deux notes, puis réponds.');
+  }
+  // les deux notes sur le manche, le plus près possible l'une de l'autre
+  function placer(a, b) {
+    const C = A.cellules(zone); let mieux = null;
+    for (const x of C.filter(c => c.hauteur === a)) for (const y of C.filter(c => c.hauteur === b)) {
+      const cout = Math.abs(x.case - y.case) + Math.abs(x.corde - y.corde) * 1.5 + (x.corde === y.corde ? 9 : 0);
+      if (!mieux || cout < mieux.cout) mieux = { cout, l: [x, y] };
+    }
+    return mieux ? mieux.l : [];
+  }
+  function repondre(x) {
+    if (repondu) return; repondu = true;
+    const a = O.avisIntervalle(q, x, cle), mot = N.noter(a.ok);
+    rep.querySelectorAll('button').forEach(b => { b.disabled = true; if (+b.dataset.demi === q.demi) b.classList.add('bonne'); else if (+b.dataset.demi === x) b.classList.add('fausse'); });
+    dire(a.ok, a.texte + mot);
+    m.montrer(placer(q.base, q.haut).map((c, i) => ({ corde: c.corde, case: c.case, texte: nom(c.hauteur), role: i ? 'autre' : 'fondamentale' })));
+    apres.replaceChildren(...[
+      a.ok ? null : boutonEcoute(`Ta réponse : ${O.INTERVALLES[x].court.toLowerCase()}`, () => imite([q.base, q.base + x], 0.6), false),
+      a.ok ? null : boutonEcoute(`La bonne : ${O.INTERVALLES[q.demi].court.toLowerCase()}`, () => imite([q.base, q.haut], 0.6), false),
+      boutonEcoute('Suivant', () => { preparer(); imite([q.base, q.haut], 0.6); voir(ligne); }),
+    ].filter(Boolean));
+    apres.lastChild.id = 'btn-suivant'; voir(apres);
+  }
+  const ligne = el('div', { class: 'ligne' }, boutonEcoute('Écouter', () => imite([q.base, q.haut], 0.6)), boutonEcoute('Les deux ensemble', () => imite([q.base, q.haut], 0, true), false));
+  preparer();
+  Z.append(el('p', {}, `L'écart entre deux notes, c'est la couleur d'une mélodie. Les notes sont celles de ${cle.nom || nomTonalite(cle)}.`), N.zone,
+    ligne, rep, r, apres, m.el);
+}
+
+/* ---------- 5. les accords ---------- */
+function accords(Z) {
+  const N = niveaux('accords', O.NIVEAUX_ACCORDS.map(x => x.but), () => { q = null; preparer(); });
+  const { z: r, dire } = zoneRetour(), rep = el('div', { class: 'reponses' }), apres = el('div', { class: 'ligne' });
+  let q = null, repondu = false;
+  const jouerSuite = l => { taire(); const t = contexte().currentTime + 0.06; l.forEach((a, i) => gratter(a, t + i * 1.1, 0.4, 1.0)); };
+  const jouer = () => jouerSuite(q.type === 'couleur' ? [q.accord] : [q.maison, q.accord]);
+  function preparer() {
+    q = O.questionAccord(N.n, cle, undefined, q); repondu = false; apres.replaceChildren();
+    rep.dataset.reponse = q.type === 'couleur' ? q.accord.type : q.accord.nom;
+    rep.replaceChildren(...(q.type === 'couleur' ? [['maj', 'Majeur'], ['min', 'Mineur']].map(([v, t]) => el('button', { type: 'button', 'data-rep': v, onclick: () => repondre(v, v) }, t))
+      : O.choixAccords(N.n, cle).slice(1).map(a => el('button', { type: 'button', 'data-rep': a.nom, onclick: () => repondre(a, a.nom) }, `${a.nom} (${a.degre})`))));
+    dire(null, q.type === 'couleur' ? 'Écoute l\'accord, puis réponds.' : `Tu entends ${q.maison.nom}, la maison, puis un autre accord.`);
+  }
+  function repondre(x, cleR) {
+    if (repondu) return; repondu = true;
+    const a = O.avisAccord(q, x, cle), mot = N.noter(a.ok), juste = rep.dataset.reponse;
+    rep.querySelectorAll('button').forEach(b => { b.disabled = true; if (b.dataset.rep === juste) b.classList.add('bonne'); else if (b.dataset.rep === cleR) b.classList.add('fausse'); });
+    dire(a.ok, a.texte + mot);
+    const autre = q.type === 'couleur' ? { ...q.accord, type: x } : x, v = q;
+    apres.replaceChildren(...[
+      a.ok ? null : boutonEcoute('Ta réponse', () => jouerSuite(v.type === 'couleur' ? [autre] : [v.maison, autre]), false),
+      a.ok ? null : boutonEcoute('La bonne', () => jouerSuite(v.type === 'couleur' ? [v.accord] : [v.maison, v.accord]), false),
+      boutonEcoute('Suivant', () => { preparer(); jouer(); voir(ligne); }),
+    ].filter(Boolean));
+    apres.lastChild.id = 'btn-suivant'; voir(apres);
+  }
+  const ligne = el('div', { class: 'ligne' }, boutonEcoute('Écouter', () => jouer()));
+  preparer();
+  Z.append(el('p', {}, `Entendre l'accord suffit pour suivre une chanson que tu ne connais pas. Ici, on est en ${cle.nom || nomTonalite(cle)}.`), N.zone,
+    ligne, rep, r, apres);
+}
+
+/* ---------- navigation ---------- */
+const EXOS = {
+  mixeur: ['Écouter chaque guitare', mixeur], qui: ['Qui joue ?', qui], phrase: ['Rejoue la phrase', phrase],
+  intervalles: ['Les intervalles', intervalles], accords: ['Les accords', accords],
+};
+function aller(e, haut = false) {
+  taire();
+  if (!EXOS[e]) e = 'mixeur';
+  etat.exo = e; garder();
+  $('nav').replaceChildren(...Object.entries(EXOS).map(([id, [t]]) => el('button', { type: 'button', 'data-exo': id, 'aria-pressed': String(id === e), onclick: () => aller(id, true) }, t)));
+  const Z = $('etape');
+  Z.replaceChildren(el('h2', {}, EXOS[e][0]));
+  EXOS[e][1](Z);
+  if (haut) Z.scrollIntoView({ block: 'start' });
+}
+function choisirPartie(id) {
+  P = LECON.parties.find(p => p.id === id) || LECON.parties.find(p => (p.guitares || []).length > 1) || LECON.parties.find(p => p.type === 'boucle') || LECON.parties[0];
+  cle = LECON.tonalite; etat.partie = P.id; $('partie').value = P.id;
+  aller(etat.exo);
+}
+async function choisirSource() {
+  taire();
+  const v = $('source').value; etat.source = v;
+  $('etape').replaceChildren(el('p', { class: 'soft' }, 'Chargement...'));
+  try { LECON = lecons[v] = lecons[v] || annoterLecon(await d.lireJSON(`lecons/${v}/lecon.json`)); } catch (e) { $('etape').replaceChildren(el('p', { class: 'ko' }, messageReseau(e))); return; }
+  if ($('source').value !== v) return;
+  ID = v;
+  $('partie').replaceChildren(...LECON.parties.map(p => el('option', { value: p.id }, `${p.nom}${(p.guitares || []).length > 1 ? ` (${p.guitares.length} guitares)` : ''}`)));
+  $('r-partie').hidden = LECON.parties.length < 2;
+  choisirPartie(etat.partie);
+}
+async function demarrer() {
+  if (!d) return;
+  let chansons = [];
+  try { [chansons, prog] = await Promise.all([lister(d), lireProgression(d)]); } catch (e) { $('etape').replaceChildren(el('p', { class: 'ko', role: 'alert' }, messageReseau(e))); return; }
+  prog.lecons = prog.lecons || {};
+  if (param.get('partie')) etat.partie = param.get('partie');
+  if (param.get('exo')) etat.exo = param.get('exo');
+  const pretes = chansons.filter(c => c.etat === 'à valider' || c.etat === 'publiee');
+  if (!pretes.length) { aller(etat.exo); return; }
+  $('source').append(...pretes.map(c => el('option', { value: c.id }, c.chanson)));
+  $('r-source').hidden = false;
+  const voulu = param.get('lecon') || etat.source;
+  if (pretes.some(c => c.id === voulu)) $('source').value = voulu;
+  $('source').addEventListener('change', () => { delete etat.partie; choisirSource(); });
+  $('partie').addEventListener('change', () => choisirPartie($('partie').value));
+  await choisirSource();
+}
+demarrer();
+</script>
+</body>
+</html>

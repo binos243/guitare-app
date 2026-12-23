@@ -47,25 +47,35 @@ export async function lister(d) {
 // Envoie le fichier et lance l'analyse. avance(part) : 0 à 1 pendant l'envoi.
 export async function envoyer(d, { id, numero, chanson, artiste, technique, fichier }, avance = () => {}) {
   const mp3 = `sources/${id}.${extension(fichier)}`;
-  const infos = { id, numero: numero || null, chanson, artiste: artiste || null, technique: technique || null };
-  await d.envoyerFichier(mp3, fichier, `Chanson : ${chanson}`, 'main', avance);
-  await demander(d, { ...infos, mp3 });
+  const infos = { id, numero: numero || null, chanson, artiste: artiste || null, technique: technique || null, mp3 };
+  // Le fichier et la demande partent ensemble : si l'app se ferme juste après, la chanson est quand même dans la liste.
+  await d.envoyerFichier(mp3, fichier, `Chanson : ${chanson}`, 'main', avance, { [`lecons/${id}/statut.json`]: JSON.stringify(attente(infos), null, 1) + '\n' });
+  await lancer(d, infos);
   return id;
 }
 
+const infosDe = s => ({ id: s.id, numero: s.numero || null, chanson: s.chanson, artiste: s.artiste || null, technique: s.technique || null });
+const attente = infos => ({ etat: 'en attente', ...infosDe(infos), mp3: infos.mp3, demande: new Date().toISOString(), etapes: [], erreur: null });
+
 export async function demander(d, infos) {
-  const { id, mp3, ...reste } = infos;
-  const meta = { id, numero: reste.numero, chanson: reste.chanson, artiste: reste.artiste, technique: reste.technique };
-  await d.ecrireJSON(`lecons/${id}/statut.json`, { etat: 'en attente', ...meta, mp3, demande: new Date().toISOString(), etapes: [], erreur: null }, `Analyse demandée : ${meta.chanson}`);
+  await d.ecrireJSON(`lecons/${infos.id}/statut.json`, attente(infos), `Analyse demandée : ${infos.chanson}`);
+  await lancer(d, infos);
+}
+
+const demarrer = (d, s) => d.lancer({ lecon: s.id, mp3: s.mp3, meta: JSON.stringify(infosDe(s)) });
+async function lancer(d, infos) {
+  const { id, mp3 } = infos, meta = infosDe(infos);
   try {
-    await d.lancer({ lecon: id, mp3, meta: JSON.stringify(meta) });
+    await demarrer(d, infos);
   } catch (e) {
+    if (!e.statut) throw e;                 // connexion coupée : l'app réessaiera toute seule (voir suivre)
     await d.ecrireJSON(`lecons/${id}/statut.json`, { etat: 'erreur', ...meta, mp3, demande: new Date().toISOString(), etapes: [], erreur: 'le lancement a été refusé par GitHub' }, `Analyse non lancée : ${meta.chanson}`);
     throw e;
   }
 }
 
 // L'état affiché : statut.json, complété par GitHub si la machine s'est arrêtée sans prévenir.
+const relances = {};
 export async function suivre(d, id) {
   const s = await d.lireJSON(`lecons/${id}/statut.json`);
   s.numero = s.numero || parseInt(id, 10) || null;
@@ -77,8 +87,9 @@ export async function suivre(d, id) {
     if (run) {
       s.machine = run.status;
       if (run.status === 'completed' && run.conclusion !== 'success') { s.etat = 'erreur'; s.erreur = s.erreur || 'la machine de GitHub s\'est arrêtée'; }
-    } else if (s.etat === 'en attente' && Date.now() - Date.parse(s.demande || 0) > 10 * 60000) {
-      s.etat = 'erreur'; s.erreur = 'l\'analyse n\'a pas démarré';
+    } else if (s.etat === 'en attente' && s.mp3 && Date.now() - Date.parse(s.demande || 0) > 90000) {
+      // la demande est enregistrée mais l'analyse n'est jamais partie (app fermée, réseau coupé) : on la lance
+      if (!relances[id]) { relances[id] = Date.now(); await demarrer(d, { ...s, id }); } else if (Date.now() - relances[id] > 5 * 60000) { s.etat = 'erreur'; s.erreur = 'l\'analyse n\'a pas démarré'; }
     }
   } catch { /* la liste des analyses est un plus : statut.json suffit */ }
   return s;

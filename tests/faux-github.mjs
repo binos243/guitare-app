@@ -64,7 +64,7 @@ export async function ouvrir(navigateur, url, fichiers, { runs = [], refuser = {
     if (c === '/git/commits') { const sha = 'c' + ++n; commits[sha] = corps.tree; return json(201, { sha }); }
     if (c === '/git/trees' && m === 'POST') { const sha = 't' + ++n; arbres[sha] = corps.tree; return json(201, { sha }); }
     if (c.startsWith('/git/trees/main')) return json(200, { tree: Object.keys(fichiers).map(path => ({ path, type: 'blob' })) });
-    if (c === '/git/refs/heads/main') { for (const x of arbres[commits[corps.sha]]) if (x.sha === null) delete fichiers[x.path]; else fichiers[x.path] = blobs[x.sha]; return json(200, {}); }
+    if (c === '/git/refs/heads/main') { for (const x of arbres[commits[corps.sha]]) if (x.sha === null) delete fichiers[x.path]; else fichiers[x.path] = x.content !== undefined ? Buffer.from(x.content) : blobs[x.sha]; return json(200, {}); }
     if (c.endsWith('/runs')) return json(200, { workflow_runs: runs });
     if (c.endsWith('/dispatches')) { lancements.push(corps); return r.fulfill({ status: 204, headers: entetes }); }
     return json(404, {});

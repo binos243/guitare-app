@@ -96,19 +96,29 @@ export class Depot {
     }
   }
 
+  // Si quelqu'un d'autre écrit au même moment (l'analyse, un deuxième appareil), GitHub refuse : on recommence.
   async ecrireJSON(chemin, donnees, message) {
-    const sha = await this.sha(chemin);
-    return this.req(`${this.racine}/contents/${chemin}`, {
-      methode: 'PUT',
-      corps: { message, content: base64Texte(JSON.stringify(donnees, null, 1) + '\n'), ...(sha ? { sha } : {}) },
-    });
+    for (let essai = 0; ; essai++) {
+      const sha = await this.sha(chemin);
+      try {
+        return await this.req(`${this.racine}/contents/${chemin}`, {
+          methode: 'PUT',
+          corps: { message, content: base64Texte(JSON.stringify(donnees, null, 1) + '\n'), ...(sha ? { sha } : {}) },
+        });
+      } catch (e) {
+        if ((e.statut !== 409 && e.statut !== 422) || essai >= 3) throw e;
+        await new Promise(ok => setTimeout(ok, 700 * (essai + 1)));
+      }
+    }
   }
 
   // Envoi d'un gros fichier (chanson) par les objets Git. avance(part) suit l'envoi, de 0 à 1.
-  async envoyerFichier(chemin, blob, message, branche = 'main', avance = () => {}) {
+  // textes : { chemin: texte }, de petits fichiers à enregistrer d'un seul coup avec lui.
+  async envoyerFichier(chemin, blob, message, branche = 'main', avance = () => {}, textes = {}) {
     const contenu = await base64Fichier(blob);
     const b = await this._televerser(`${this.racine}/git/blobs`, { content: contenu, encoding: 'base64' }, avance);
-    return this._valider([{ path: chemin, mode: '100644', type: 'blob', sha: b.sha }], message, branche);
+    const petits = Object.entries(textes).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content }));
+    return this._valider([{ path: chemin, mode: '100644', type: 'blob', sha: b.sha }, ...petits], message, branche);
   }
 
   // POST avec suivi de l'envoi (fetch ne sait pas le faire).

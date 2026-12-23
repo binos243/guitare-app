@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1218">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi-solo">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Apprendre à jouer seul</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="band" style="padding-top:max(16px,env(safe-area-inset-top))">
+  <div class="wrap">
+    <h1>Apprendre à jouer seul</h1>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap">
+    <div class="morceau">
+      <label class="visuel-cache" for="source">Je travaille sur</label><select id="source"></select>
+      <div id="r-partie" hidden><label class="visuel-cache" for="partie">Partie</label><select id="partie"></select></div>
+      <div id="r-entrainement" hidden>
+        <label class="visuel-cache" for="tonique">Tonalité</label><select id="tonique"></select>
+        <label class="visuel-cache" for="tempo">Vitesse</label><select id="tempo"></select>
+      </div>
+    </div>
+    <nav class="etapes7" id="nav" aria-label="Les étapes"></nav>
+    <section class="etape" id="etape"><p class="soft">Chargement...</p></section>
+  </div>
+</main>
+
+<script type="module">
+import { $, el, barre, depot, messageReseau, erreursVisibles } from './js/commun.js';
+import { lister } from './js/chansons.js';
+import { annoterLecon, nomNote, nomAccord, roleDansAccord, gamme } from './js/theorie.js';
+import * as A from './js/atelier.js';
+import { Manche, COULEURS } from './js/manche.js';
+import { contexte, pincer, gratter, decoder, Boucle } from './js/son.js';
+import { lire as lireProgression, noter } from './js/progression.js';
+
+erreursVisibles();
+barre('apprendre');
+const d = depot();
+const CLE = 'guitare.apprendre';
+const param = new URLSearchParams(location.search);
+let etat = {}; try { etat = JSON.parse(localStorage.getItem(CLE)) || {}; } catch { /* premier passage */ }
+const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch { /* tant pis */ } };
+
+let ID = '', LECON = null, P = null, cle = null, zone = null, prog = { lecons: {} };
+const lecons = {}, tampons = {};
+const remplacer = (Z, ...x) => Z.replaceChildren(...x.filter(Boolean));
+const mettre = (Z, ...x) => Z.append(...x.filter(Boolean));
+const maj = t => t.charAt(0).toUpperCase() + t.slice(1);
+const nom = h => nomNote(h, cle);
+const marque = (c, acc, plus = {}) => ({ corde: c.corde, case: c.case, texte: nom(c.hauteur), role: (acc && roleDansAccord(c.hauteur, acc.fondamentale, acc.type)) || 'autre', ...plus });
+const notesDansZone = acc => A.cellules(zone).filter(c => roleDansAccord(c.hauteur, acc.fondamentale, acc.type)).map(c => marque(c, acc));
+
+/* ---------- la boucle (disque, sans guitare, basse, accompagnement simple) ---------- */
+let boucle = null, jeton = 0;
+function taire() { jeton++; if (boucle) { boucle.arreter(); boucle = null; } }
+addEventListener('pagehide', taire);
+document.addEventListener('visibilitychange', () => { if (document.hidden && arretBoucle) arretBoucle(); });
+let arretBoucle = null;
+
+const SOURCES = {
+  chanson: ['Chanson', () => P.clip], sans: ['Sans guitare', () => P.clip_sans_guitare],
+  basse: ['Basse seule', () => P.clip_basse], simple: ['Groupe imité', () => 'simple'],
+};
+async function tampon(chemin) {
+  const c = `${ID}/${chemin}`;
+  if (!tampons[c]) tampons[c] = decoder(await d.lireFichier(`lecons/${c}`));
+  return tampons[c];
+}
+// Un bouton Écouter / Arrêter et le choix du son. Renvoie { zone, demarrer, arreter, choix }.
+function lecteurBoucle(choix, { surCase, jouerCase, surArret, texte = 'Écouter la boucle' } = {}) {
+  const dispo = choix.filter(c => SOURCES[c][1]());
+  let sel = dispo[0];
+  const b = el('button', { type: 'button', class: 'principal' }, texte);
+  const seg = dispo.length > 1 ? el('div', { class: 'cote', role: 'group', 'aria-label': 'Son' }, ...dispo.map(c => el('button', { type: 'button', 'data-s': c, 'aria-pressed': String(c === sel) }, SOURCES[c][0]))) : null;
+  const arreter = () => { taire(); arretBoucle = null; b.textContent = texte; b.disabled = false; if (surArret) surArret(); };
+  const demarrer = async () => {
+    taire();
+    contexte();                       // dans le geste du doigt, sinon l'iPhone reste muet
+    const mon = jeton;
+    b.textContent = 'Chargement...'; b.disabled = true;
+    let t = null;
+    if (sel !== 'simple') {
+      try { t = await tampon(SOURCES[sel][1]()); } catch {
+        if (mon !== jeton) return;
+        b.textContent = texte; b.disabled = false; b.after(el('p', { class: 'ko', role: 'alert' }, 'Son introuvable : vérifie la connexion, puis réessaie.'));
+        return;
+      }
+    }
+    if (mon !== jeton) return;
+    b.disabled = false; b.textContent = 'Arrêter';
+    boucle = new Boucle({ partie: P, tampon: t, debut: P.clip_debut || 0, surCase, jouerCase, volume: sel === 'simple' ? 0.9 : 0.8 }).jouer();
+    arretBoucle = arreter;
+  };
+  b.addEventListener('click', () => (boucle ? arreter() : demarrer()));
+  if (seg) seg.addEventListener('click', e => {
+    const x = e.target.closest('[data-s]'); if (!x) return;
+    sel = x.dataset.s; seg.querySelectorAll('[data-s]').forEach(y => y.setAttribute('aria-pressed', String(y === x)));
+    if (boucle || b.disabled) demarrer();
+  });
+  return { zone: el('div', {}, el('div', { class: 'ligne' }, b), seg), demarrer, arreter };
+}
+
+/* ---------- morceaux d'affichage ---------- */
+const legende = (roles = ['fondamentale', 'tierce', 'quinte']) => el('p', { class: 'legende' }, ...roles.map(r => el('span', {}, el('i', { style: `background:${COULEURS[r]}` }), r)));
+function zoneRetour() {
+  const z = el('p', { class: 'retour', 'aria-live': 'polite' }, '');
+  return { z, dire(ok, t) { z.className = 'retour ' + (ok === null ? '' : ok ? 'oui' : 'non'); z.textContent = t; } };
+}
+const guitare = (...t) => el('div', { class: 'carte guitare' }, el('b', {}, 'Avec ta guitare. '), ...t);
+function suite(texte = 'Étape suivante') {
+  const k = ORDRE().indexOf(etat.etape), n = ORDRE()[k + 1];
+  return n ? el('button', { type: 'button', class: 'principal grand', id: 'btn-suite', onclick: () => aller(n) }, texte) : null;
+}
+const faites = () => ((prog.lecons[ID] || {}).etapes || {})[P.id] || {};
+function reussie() {
+  const e = etat.etape;
+  const l = prog.lecons[ID] = prog.lecons[ID] || {};
+  l.etapes = l.etapes || {}; l.etapes[P.id] = l.etapes[P.id] || {};
+  if (!l.etapes[P.id][e]) { const jour = new Date().toISOString().slice(0, 10); l.etapes[P.id][e] = jour; noter(d, ID, { etapes: { [P.id]: { [e]: jour } } }); }
+  peindreNav();
+}
+
+/* ---------- 1. la maison ---------- */
+function maison(Z) {
+  const { z: r, dire } = zoneRetour();
+  let choix = null, erreurs = 0;
+  const L = lecteurBoucle(['chanson', 'basse', 'simple'].slice(0, P.clip_basse ? 2 : 1));
+  const ok = el('button', { type: 'button', disabled: true, id: 'btn-maison' }, 'Touche une note');
+  const m = new Manche(el('div'), zone, c => {
+    pincer(c.hauteur); choix = c;
+    m.montrer([marque(c, null, { actif: true })]);
+    ok.disabled = false; ok.textContent = `La maison, c'est ${nom(c.hauteur)}`;
+  });
+  const apres = el('div');
+  ok.addEventListener('click', () => {
+    const a = A.avisMaison(choix.hauteur, cle);
+    if (!a.ok) {
+      erreurs++;
+      const aide = erreurs > 1 && /^I7?$/.test(P.accords[0].degre) ? ' Indice : écoute la toute première note de basse de la boucle.' : '';
+      dire(false, a.texte + aide); return;
+    }
+    dire(true, a.texte);
+    ok.disabled = true;
+    const T = cle.tonique, mj = { fondamentale: T, type: 'maj' }, mn = { fondamentale: T, type: 'min' };
+    const { z: r2, dire: dire2 } = zoneRetour(), fin = el('div');
+    const repondre = mode => {
+      if (mode !== cle.mode) { dire2(false, `Réécoute les deux par-dessus la boucle. Une seule note change entre les deux : ${nom(T + 64)} ou la note une case plus bas.`); return; }
+      const g = gamme(cle).map(n => n.nom);
+      dire2(true, `Oui, ${cle.nom}. Ça te donne les sept notes de la chanson : ${g.join(', ')}. Tout ce qui suit se joue avec elles.`);
+      reussie();
+      remplacer(fin, guitare('Refais-le sans l\'écran : lance la boucle et cherche la maison sur la corde de Mi grave, case par case. Puis fais-le avec une chanson que tu ne connais pas, à la radio par exemple.'), suite());
+    };
+    apres.replaceChildren(
+      el('p', { class: 'question' }, `Maison en ${nom(T)} : majeur ou mineur ?`),
+      el('p', { class: 'soft' }, 'Joue les deux accords par-dessus la boucle. Garde celui qui colle.'),
+      el('div', { class: 'ligne' }, el('button', { type: 'button', onclick: () => gratter(mj, 0, 0.4) }, 'Écouter majeur'), el('button', { type: 'button', onclick: () => gratter(mn, 0, 0.4) }, 'Écouter mineur')),
+      el('div', { class: 'ligne' }, el('button', { type: 'button', 'data-mode': 'majeur', onclick: () => repondre('majeur') }, 'C\'est majeur'), el('button', { type: 'button', 'data-mode': 'mineur', onclick: () => repondre('mineur') }, 'C\'est mineur')),
+      r2, fin);
+  });
+  dire(null, 'Lance la boucle, puis essaie des notes sur le manche.');
+  mettre(Z,
+    el('p', {}, 'Une chanson a une note où elle se repose : la maison. Quand tu l\'as, tu sais déjà quelles notes et quels accords essayer.'),
+    el('p', {}, 'Touche une note pendant que la boucle tourne, puis une autre. La maison est celle sur laquelle la musique pourrait s\'arrêter.'),
+    L.zone, m.el, ok, r, apres);
+}
+
+/* ---------- 2. les accords ---------- */
+function accords(Z) {
+  const vraies = A.plages(P), propos = A.accordsProposes(P, cle), choix = vraies.map(() => null);
+  let sel = 0, erreurs = 0;
+  const { z: r, dire } = zoneRetour();
+  const mesure = c => Math.floor(c / 16) + 1;
+  const quand = v => (v.de % 16 || v.a % 16 ? `Mesure ${mesure(v.de)}, temps ${(v.de % 16) / 4 + 1} à ${((v.a - 1) % 16 >> 2) + 1}` : mesure(v.de) === mesure(v.a - 1) ? `Mesure ${mesure(v.de)}` : `Mesures ${mesure(v.de)} à ${mesure(v.a - 1)}`);
+  const lignes = vraies.map((v, k) => el('button', { type: 'button', class: 'plage', 'data-plage': String(k), onclick: () => { sel = k; peindre(); } }, el('span', {}, quand(v)), el('b', {}, '?')));
+  const peindre = () => lignes.forEach((b, k) => { b.setAttribute('aria-pressed', String(k === sel)); b.lastChild.textContent = choix[k] ? choix[k].nom : '?'; });
+  const L = lecteurBoucle(P.clip_basse ? ['chanson', 'basse'] : ['chanson'], {
+    surCase: c => lignes.forEach((b, k) => b.classList.toggle('ici', c >= vraies[k].de && c < vraies[k].a)),
+    surArret: () => lignes.forEach(b => b.classList.remove('ici')),
+  });
+  const grille = el('div', { class: 'accords' }, ...propos.map(a => el('button', { type: 'button', 'data-accord': a.nom, onclick: () => {
+    gratter(a, 0, 0.4); choix[sel] = a;
+    const libre = choix.findIndex(x => !x); if (libre >= 0) sel = libre;
+    peindre(); verif.disabled = choix.some(x => !x);
+  } }, a.nom, el('small', {}, `accord ${a.degre}`))));
+  const fin = el('div');
+  const verif = el('button', { type: 'button', class: 'principal grand', disabled: true, id: 'btn-verif', onclick: () => {
+    const faux = vraies.map((v, k) => (A.bonAccord(choix[k], v) ? null : k)).filter(k => k !== null);
+    if (!faux.length) {
+      dire(true, `Oui : ${vraies.map(v => `${v.nom} (${v.degre})`).join(', puis ')}. Tu viens de relever les accords d'une vraie chanson.${vraies.some(v => v.degre === 'V7') ? ` (${vraies.find(v => v.degre === 'V7').nom}, c'est le même accord avec une quatrième note : elle pousse vers le retour à la maison.)` : ''}`);
+      reussie();
+      remplacer(fin, guitare('Gratte ces accords par-dessus la boucle, en changeant au bon moment. Ensuite seulement, passe au mi-solo.'), suite());
+      return;
+    }
+    erreurs++;
+    const k = faux[0], c = choix[k], v = vraies[k], com = A.notesCommunes(c, v, cle);
+    sel = k; peindre();
+    dire(false, `${quand(v)} : ce n'est pas ${c.nom}.` + (com.length > 1 ? ` Il a deux notes en commun avec le bon accord (${com.join(' et ')}), c'est pour ça qu'il sonne presque juste.` : ' Il frotte avec la musique.')
+      + (erreurs > 2 ? ` La bonne réponse est ${nomAccord(v.fondamentale, v.type === 'min' ? 'min' : 'maj', cle)} : réécoute la basse pour l'entendre.` : ' Écoute la basse seule : la note sur laquelle elle appuie donne le nom de l\'accord.'));
+  } }, 'Vérifier');
+  peindre();
+  dire(null, 'Écoute la boucle : la mesure en cours s\'entoure de jaune.');
+  mettre(Z,
+    el('p', {}, `En ${cle.nom}, inutile d'essayer tous les accords. Les notes de la gamme en fabriquent six, et la plupart des chansons se jouent avec : trois majeurs, trois mineurs.`),
+    el('p', {}, 'La méthode : écoute la basse, trouve sa note, puis essaie l\'accord du même nom par-dessus.'),
+    L.zone, el('div', { class: 'mesures' }, ...lignes), grille, verif, r, fin);
+}
+
+/* ---------- 3. les notes de chaque accord ---------- */
+function notes(Z) {
+  const liste = A.accordsDistincts(P).flatMap(a => A.notesAccord(a, cle).map(n => ({ a, n })));
+  let k = 0, erreurs = 0;
+  const { z: r, dire } = zoneRetour(), q = el('p', { class: 'question' }), aide = el('p', { class: 'soft' }), fin = el('div');
+  let trouvees = [];
+  const poser = () => {
+    const { a, n } = liste[k];
+    if (k && liste[k - 1].a !== a) trouvees = [];
+    q.textContent = `Accord ${a.nom} : touche ${A.leRole(n.role)}${n.role === 'fondamentale' ? `, ${n.nom}` : ''}.`;
+    aide.textContent = A.recette(n, a, cle); erreurs = 0;
+  };
+  const m = new Manche(el('div'), zone, c => {
+    pincer(c.hauteur);
+    if (k >= liste.length) return;
+    const { a, n } = liste[k], avis = A.avisNoteAccord(c.hauteur, n, a, cle);
+    if (!avis.ok) {
+      erreurs++;
+      if (erreurs >= 3) m.montrer([...trouvees, ...A.cellules(zone).filter(x => ((x.hauteur % 12) === n.pc)).map(x => marque(x, a, { contour: true }))]);
+      dire(false, avis.texte + (erreurs >= 3 ? ' Je te montre où elle est.' : '')); return;
+    }
+    trouvees = [...trouvees, ...A.cellules(zone).filter(x => x.hauteur % 12 === n.pc).map(x => marque(x, a))];
+    m.montrer(trouvees);
+    k++;
+    const finAccord = k >= liste.length || liste[k].a !== a;
+    dire(true, avis.texte + (finAccord ? ` Voilà ${a.nom} partout sous ta main : ${A.notesAccord(a, cle).map(x => x.nom).join(', ')}.` : ''));
+    if (finAccord) A.notesAccord(a, cle).forEach((x, i) => pincer(52 + ((x.pc - 4 + 12) % 12), contexte().currentTime + 0.5 + 0.22 * i, 0.45));
+    if (k < liste.length) { poser(); return; }
+    q.textContent = 'Tu as les notes de tous les accords.'; aide.textContent = '';
+    reussie();
+    const boutons = A.accordsDistincts(P).map(x => el('button', { type: 'button', onclick: () => { m.montrer(notesDansZone(x)); gratter(x, 0, 0.35); } }, `Revoir ${x.nom}`));
+    remplacer(fin, el('div', { class: 'ligne' }, ...boutons), guitare('Joue ces notes une par une en les nommant à voix haute : « La, fondamentale. Do#, tierce... » Puis cache l\'écran et retrouve-les.'), suite());
+  });
+  poser(); dire(null, 'Touche le manche. La réponse peut être à plusieurs endroits.');
+  mettre(Z,
+    el('p', {}, 'Un accord, ce sont trois notes : la fondamentale, qui lui donne son nom, la tierce, qui le rend gai ou triste, et la quinte, qui le remplit. Pendant que l\'accord sonne, ces trois notes sont tes appuis : tu peux te poser dessus.'),
+    legende(liste.some(x => x.n.role === 'septième') ? ['fondamentale', 'tierce', 'quinte', 'septième'] : undefined), q, aide, m.el, r, fin);
+}
+
+/* ---------- 4. le chemin le plus court ---------- */
+function chemin(Z) {
+  const Q = A.questionsChemin(P, cle, zone);
+  let k = 0;
+  const { z: r, dire } = zoneRetour(), q = el('p', { class: 'question' }), fin = el('div');
+  const depart = () => marque(Q[k].depart, Q[k].de, { actif: true });
+  const poser = () => { q.textContent = `${k + 1} sur ${Q.length}. Tu joues ${nom(Q[k].depart.hauteur)} sur ${Q[k].de.nom}. L'accord devient ${Q[k].vers.nom} : touche sa note la plus proche.`; m.montrer([depart()]); };
+  const conclure = () => {
+    q.textContent = 'C\'est le secret d\'une partie qui suit la chanson.';
+    reussie();
+    remplacer(fin, guitare('Lance la boucle. Joue une seule note par accord, la plus proche à chaque fois. C\'est lent, c\'est simple, et c\'est déjà un accompagnement juste.'), L.zone, suite());
+  };
+  const L = lecteurBoucle(['sans', 'simple', 'chanson']);
+  const m = new Manche(el('div'), zone, c => {
+    pincer(c.hauteur);
+    if (k >= Q.length || bloque) return;
+    const x = Q[k], a = A.avisChemin(c.hauteur, x, cle);
+    dire(a.ok, a.texte);
+    if (!a.ok) { m.montrer([depart(), { ...marque(c, x.vers), contour: true }]); return; }
+    m.montrer([{ ...marque(x.depart, x.de), faible: true }, marque(c, x.vers, { actif: true })]);
+    gratter(x.vers, contexte().currentTime + 0.15, 0.2);
+    k++; bloque = true;
+    if (k >= Q.length) { conclure(); return; }
+    suivant.hidden = false;
+  });
+  let bloque = false;
+  const suivant = el('button', { type: 'button', class: 'principal', id: 'btn-suivante', hidden: true, onclick: () => { bloque = false; suivant.hidden = true; dire(null, 'Cherche autour de la note entourée.'); poser(); } }, 'Question suivante');
+  mettre(Z, el('p', {}, 'Quand l\'accord change, ne saute pas ailleurs sur le manche. Garde ta main en place et glisse vers la note la plus proche du nouvel accord. Souvent, elle est à une ou deux cases. Parfois, tu ne bouges même pas.'));
+  if (!Q.length) { mettre(Z, el('p', { class: 'carte' }, 'Cette partie n\'a qu\'un seul accord : rien à changer ici.'), suite()); reussie(); return; }
+  poser(); dire(null, 'Cherche autour de la note entourée.');
+  mettre(Z, q, m.el, r, suivant, fin);
+}
+
+/* ---------- 5. le geste ---------- */
+function gesteEtape(Z) {
+  const g = A.geste(P, cle), ex = g.exemples[0], cibles = A.accordsPourGeste(P, cle, g);
+  const { z: r, dire } = zoneRetour(), q = el('p', { class: 'question' }), fin = el('div');
+  const recette = acc => g.forme.map(f => A.nomPas(f, acc)).join(', puis ');
+  const jouerSuite = hs => hs.forEach((h, i) => pincer(h, contexte().currentTime + 0.05 + 0.28 * i, 0.5));
+  let k = 0, pas = 0, prec = null, hauteurs = [], bloque = false;
+  mettre(Z, el('p', {}, 'Un guitariste n\'invente pas chaque note. Il a des gestes : deux ou trois notes qu\'il déplace d\'un accord à l\'autre. Si tu comprends la recette d\'un geste, tu peux l\'emmener partout.'));
+  if (ex) {
+    const fois = g.exemples.length, sur = [...new Set(g.exemples.map(e => e.accord.nom))];
+    const autres = g.exemples.find(e => e.accord.nom !== ex.accord.nom);
+    const mm = new Manche(el('div'), zone, c => pincer(c.hauteur));
+    mm.montrer(ex.sons.map(s => ({ corde: s.corde, case: s.case, texte: nom(s.hauteur), role: roleDansAccord(s.hauteur, ex.accord.fondamentale, ex.accord.type) || 'autre' })));
+    mettre(Z,
+      el('div', { class: 'carte' },
+        el('p', {}, el('b', {}, `Le geste du guitariste : ${ex.noms.join(', ')}. `), `Il revient ${fois} fois dans la boucle${sur.length > 1 ? `, sur ${sur.join(' et sur ')}` : ''}.`),
+        el('p', {}, el('b', {}, 'La recette : '), `${recette(ex.accord)}.`),
+        autres ? el('p', {}, `Sur ${ex.accord.nom} : ${ex.noms.join(', ')}. Sur ${autres.accord.nom} : ${autres.noms.join(', ')}. Les notes changent, la recette est la même.`) : null,
+        mm.el, el('div', { class: 'ligne' }, el('button', { type: 'button', onclick: () => jouerSuite(ex.sons.map(s => s.hauteur)) }, `Écouter sur ${ex.accord.nom}`), autres ? el('button', { type: 'button', onclick: () => jouerSuite(autres.sons.map(s => s.hauteur)) }, `Écouter sur ${autres.accord.nom}`) : null)));
+  } else {
+    mettre(Z, el('div', { class: 'carte' }, el('p', {}, el('b', {}, 'Un geste simple qui marche partout. '), `La recette : ${recette(cibles[0])}. Trois notes qui descendent vers la note de l'accord.`)));
+  }
+  const poser = () => { q.textContent = `À toi : fais le geste sur ${cibles[k].nom} (accord ${cibles[k].degre}).`; dire(null, `Note 1 sur 3 : ${A.nomPas(g.forme[0], cibles[k])}.`); pas = 0; prec = null; hauteurs = []; m.montrer([]); };
+  const m = new Manche(el('div'), zone, c => {
+    pincer(c.hauteur);
+    if (bloque || k >= cibles.length) return;
+    const acc = cibles[k], a = A.avisGeste(c.hauteur, pas, prec, g, acc, cle, zone);
+    if (!a.ok) { dire(false, a.texte); return; }
+    m.ajouter(marque(c, acc)); prec = c.hauteur; hauteurs.push(c.hauteur); pas++;
+    if (pas < 3) { dire(true, `${a.texte} Note ${pas + 1} sur 3 : ${A.nomPas(g.forme[pas], acc)}.`); return; }
+    dire(true, `Bravo : ${hauteurs.map(nom).join(', ')}, c'est le geste sur ${acc.nom}.`);
+    setTimeout(() => jouerSuite(hauteurs), 450);
+    k++; bloque = true;
+    if (k < cibles.length) { suivant.hidden = false; return; }
+    q.textContent = 'Un seul geste, et tu peux suivre toute la chanson.';
+    reussie();
+    remplacer(fin, guitare(`Joue le geste sur ${cibles.map(x => x.nom).join(', ')}, lentement, puis de plus en plus vite. Au médiator : bas, haut, bas.`), suite());
+  });
+  const suivant = el('button', { type: 'button', class: 'principal', id: 'btn-suivante', hidden: true, onclick: () => { bloque = false; suivant.hidden = true; poser(); } }, 'Accord suivant');
+  poser();
+  mettre(Z, q, m.el, legende(), r, suivant, fin);
+}
+
+/* ---------- 6. inventer ---------- */
+function inventer(Z) {
+  const accs = A.accordsDistincts(P), L16 = A.longueurMotif(P), R = A.rythmes(P);
+  const sauvee = (((prog.lecons[ID] || {}).figures || {})[P.id] || {}).motifs;
+  let figure = sauvee ? structuredClone(sauvee) : null, tierces = false, graine = 0, sel = null;
+  const vide = cases => Object.fromEntries(accs.map(a => [A.cleAccord(a), Object.fromEntries(cases.map(c => [c, null]))]));
+  if (!figure || accs.some(a => !figure[A.cleAccord(a)])) figure = vide(R[0].cases);
+  const prochaineVide = () => { for (const a of accs) for (const c of Object.keys(figure[A.cleAccord(a)]).map(Number).sort((x, y) => x - y)) if (figure[A.cleAccord(a)][c] === null) return { a, c }; return null; };
+  sel = prochaineVide() || { a: accs[0], c: +Object.keys(figure[A.cleAccord(accs[0])])[0] };
+
+  const grilles = el('div'), avisZ = el('ul', { class: 'avis', 'aria-live': 'polite' }), consigne = el('p', { class: 'question' }), fin = el('div');
+  const m = new Manche(el('div'), zone, c => {
+    pincer(c.hauteur);
+    if (!sel) return;
+    figure[A.cleAccord(sel.a)][sel.c] = c.hauteur;
+    sel = prochaineVide() || sel;
+    avisZ.replaceChildren(); peindre(); sauver();
+  });
+  const sauver = () => {
+    if (prochaineVide()) return;
+    const f = { motifs: structuredClone(figure), date: new Date().toISOString() };
+    const l = prog.lecons[ID] = prog.lecons[ID] || {}; l.figures = { ...(l.figures || {}), [P.id]: f };
+  };
+  const enregistrer = () => { const f = ((prog.lecons[ID] || {}).figures || {})[P.id]; if (f) noter(d, ID, { figures: { [P.id]: f } }); };
+
+  function peindre(caseJouee = null) {
+    grilles.replaceChildren(...accs.map(a => {
+      const mo = figure[A.cleAccord(a)];
+      const b = [];
+      for (let c = 0; c < L16; c++) {
+        const la = c in mo, h = mo[c], choisie = sel && A.memeAccord(sel.a, a) && sel.c === c;
+        const role = la && h !== null ? roleDansAccord(h, a.fondamentale, a.type) || 'autre' : null;
+        const i = c % 4;
+        b.push(el('button', { type: 'button', 'data-acc': A.cleAccord(a), 'data-case': String(c),
+          class: [i === 0 ? 'temps' : '', la ? (h === null ? 'vide' : 'note') : '', choisie ? 'choisie' : '', caseJouee && caseJouee.cle === A.cleAccord(a) && caseJouee.c === c ? 'ici' : ''].join(' ').trim(),
+          style: role ? `background:${COULEURS[role]}` : null,
+          'aria-label': `${a.nom}, temps ${Math.floor(c / 4) + 1}${i ? `, ${['', 'juste après', 'entre les temps', 'juste avant le suivant'][i]}` : ''} : ${la ? (h === null ? 'note à choisir' : nom(h)) : 'silence'}`,
+          onclick: () => {
+            if (!(c in mo)) mo[c] = null; else if (choisie && h === null) { delete mo[c]; sel = prochaineVide(); peindre(); return; } else if (h !== null) pincer(h);
+            sel = { a, c }; peindre();
+          } }, la ? (h === null ? '?' : nom(h)) : i === 0 ? String(c / 4 + 1) : ''));
+      }
+      return el('div', {}, el('p', { style: 'margin:8px 0 4px' }, el('b', {}, a.nom), el('span', { class: 'soft' }, ` : ${A.notesAccord(a, cle).map(n => n.nom).join(', ')}`)), el('div', { class: 'ligne16' }, ...b));
+    }));
+    if (caseJouee) return;
+    const acc = sel ? sel.a : accs[0], h = sel ? figure[A.cleAccord(acc)][sel.c] : null;
+    const g = gamme(cle).map(n => n.pc);
+    m.montrer(A.cellules(zone, [0, 1, 2, 3]).filter(c => g.includes(c.hauteur % 12) || roleDansAccord(c.hauteur, acc.fondamentale, acc.type))
+      .map(c => { const dans = roleDansAccord(c.hauteur, acc.fondamentale, acc.type); return marque(c, acc, { contour: !dans, actif: h !== null && c.hauteur === h }); }));
+    const reste = prochaineVide();
+    consigne.textContent = !sel ? 'Touche une case pour y mettre une note.' : `Sur ${acc.nom}, ${placeCourte(sel.c)} : ${h === null ? 'touche une note sur le manche.' : `${nom(h)}. Touche une autre note pour la changer.`}`;
+    enlever.disabled = !sel || !(sel.c in figure[A.cleAccord(sel.a)]);
+    avisB.disabled = ecoute.disabled = !!reste;
+    avisB.textContent = reste ? 'Remplis d\'abord les cases « ? »' : 'Que vaut ma figure ?';
+  }
+  const placeCourte = c => { const t = Math.floor(c / 4) + 1; return [`sur le temps ${t}`, `juste après le temps ${t}`, `entre les temps ${t} et ${t % 4 + 1}`, `juste avant le temps ${t % 4 + 1}`][c % 4]; };
+
+  let deroulee = [];
+  const L = lecteurBoucle(['sans', 'simple'], {
+    texte: 'Écouter ma figure',
+    jouerCase: (c, t, sortie) => { if (c === 0) deroulee = A.derouler(figure, P); for (const x of deroulee) if (x.grille === c) { pincer(x.hauteur, t, 0.75, 0, null); if (tierces) { const h = A.tierceAuDessus(x.hauteur, cle); if (h) pincer(h, t, 0.55, 0, null); } } },
+    surCase: c => { const x = deroulee.find(y => y.grille === c); if (x) peindre({ cle: A.cleAccord(x.accord), c: x.case }); },
+    surArret: () => peindre(),
+  });
+  const ecoute = L.zone.querySelector('button.principal');
+  const enlever = el('button', { type: 'button', onclick: () => { delete figure[A.cleAccord(sel.a)][sel.c]; sel = prochaineVide(); avisZ.replaceChildren(); peindre(); sauver(); } }, 'Enlever la note');
+  const avisB = el('button', { type: 'button', class: 'principal grand', id: 'btn-avis', onclick: () => {
+    const A1 = A.avisFigure(figure, P, cle);
+    avisZ.replaceChildren(...A1.map(x => el('li', { class: x.ok ? 'ok' : '' }, x.texte)));
+    enregistrer();
+    if (A1.every(x => x.ok)) {
+      reussie();
+      remplacer(fin, guitare('C\'est ta partie de mi-solo, elle est enregistrée. Joue-la note par note, puis par-dessus la boucle.'), suite());
+    }
+  } });
+  const rythme = el('div', { class: 'cote', role: 'group', 'aria-label': 'Rythme' }, ...R.map(x => el('button', { type: 'button', 'data-rythme': x.id, onclick: () => { figure = vide(x.cases); sel = prochaineVide(); avisZ.replaceChildren(); remplacer(fin, ); peindre(); } }, x.nom)));
+  const bT = el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => { tierces = !tierces; bT.setAttribute('aria-pressed', String(tierces)); } }, 'Doubler en tierces');
+  mettre(Z,
+    el('p', {}, 'Une figure de mi-solo, c\'est un petit motif qui tourne et qui suit les accords. Tu composes un motif par accord ; l\'app le répète tant que l\'accord dure.'),
+    el('p', {}, 'Règle simple : pose-toi sur les notes de couleur (l\'accord). Les notes au contour gris servent à passer de l\'une à l\'autre.'),
+    el('p', { class: 'soft', style: 'margin-bottom:0' }, '1. Choisis un rythme'), rythme,
+    el('p', { class: 'soft', style: 'margin:14px 0 0' }, '2. Remplis les cases'), grilles, consigne, m.el,
+    el('div', { class: 'ligne' }, enlever, el('button', { type: 'button', id: 'btn-propose', onclick: () => {
+      const cases = [...new Set(accs.flatMap(a => Object.keys(figure[A.cleAccord(a)]).map(Number)))].sort((x, y) => x - y);
+      figure = A.proposer(P, cle, zone, cases.length ? cases : R[0].cases, graine++); sel = { a: accs[0], c: +Object.keys(figure[A.cleAccord(accs[0])])[0] };
+      avisZ.replaceChildren(); peindre(); sauver();
+    } }, 'Donne-moi un exemple'), bT),
+    el('p', { class: 'soft' }, 'Jouer en tierces, c\'est ajouter à chaque note sa voisine deux notes plus haut dans la gamme. C\'est une des marques de ', el('a', { href: 'lexique.html#nico' }, 'Docteur Nico'), '.'),
+    el('p', { class: 'soft', style: 'margin:14px 0 0' }, '3. Écoute, puis demande un avis'), L.zone, avisB, avisZ, fin);
+  peindre();
+}
+
+/* ---------- 7. à toi ---------- */
+function atoi(Z) {
+  const figure = (((prog.lecons[ID] || {}).figures || {})[P.id] || {}).motifs;
+  let aide = 'tout', maFigure = false, tours = 0, dernier = null, deroulee = figure ? A.derouler(figure, P) : [];
+  const now = el('p', { class: 'enorme', id: 'accord-now' }, P.accords[0].nom), apres = el('p', { class: 'soft' }, 'Lance la boucle.'), points = el('div', { class: 'points', 'aria-hidden': 'true' }), compte = el('p', { class: 'soft' }, ''), fin = el('div');
+  const m = new Manche(el('div'), zone, c => pincer(c.hauteur));
+  const peindre = acc => m.montrer(aide === 'rien' ? [] : notesDansZone(acc).filter(x => aide === 'tout' || x.role === 'fondamentale'));
+  const P7 = P.accords;
+  const L = lecteurBoucle(['sans', 'simple', 'chanson'], {
+    texte: 'Jouer avec le groupe',
+    jouerCase: (c, t) => { if (maFigure) for (const x of deroulee) if (x.grille === c) pincer(x.hauteur, t, 0.6); },
+    surCase: (c, tour) => {
+      const k = P7.findIndex(a => c >= a.de && c < a.a); if (k < 0) return;
+      const acc = P7[k], n = P7[(k + 1) % P7.length];
+      if (acc !== dernier) { dernier = acc; now.textContent = acc.nom; peindre(acc); }
+      const reste = Math.ceil((acc.a - c) / 4), total = Math.ceil((acc.a - acc.de) / 4);
+      apres.textContent = P7.length > 1 ? `Ensuite ${n.nom}, dans ${reste} temps` : 'Un seul accord dans cette boucle';
+      points.replaceChildren(...Array.from({ length: Math.min(total, 16) }, (_, i) => el('i', { class: i < total - reste + 1 ? 'on' : '' })));
+      if (tour !== tours) {
+        tours = tour; compte.textContent = `${tours} tour${tours > 1 ? 's' : ''} sans s'arrêter`;
+        if (tours >= 4 && !fin.childNodes.length) {
+          reussie();
+          fin.append(el('div', { class: 'carte guitare' }, el('p', {}, el('b', {}, 'Tu viens de jouer sur une chanson sans partition.')),
+            el('p', {}, aide === 'rien' ? 'Et sans aide. Prends une autre chanson et refais le chemin depuis l\'étape 1.' : 'Recommence avec moins d\'aide : seulement les fondamentales, puis rien du tout.'),
+            el('div', { class: 'ligne' }, el('a', { class: 'bouton', href: 'ajouter.html' }, 'Ajouter une chanson'))));
+        }
+      }
+    },
+    surArret: () => { tours = 0; compte.textContent = ''; dernier = null; },
+  });
+  const choixAide = el('div', { class: 'cote', role: 'group', 'aria-label': 'Aide sur le manche' }, ...[['tout', 'Toutes les notes'], ['fond', 'Fondamentales'], ['rien', 'Sans aide']].map(([v, t]) => el('button', { type: 'button', 'data-aide': v, 'aria-pressed': String(v === aide), onclick: e => {
+    aide = v; choixAide.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); peindre(dernier || P7[0]);
+  } }, t)));
+  const bF = figure ? el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => { maFigure = !maFigure; bF.setAttribute('aria-pressed', String(maFigure)); } }, 'Entendre aussi ma figure') : null;
+  peindre(P7[0]);
+  mettre(Z,
+    el('p', {}, P.clip_sans_guitare ? 'La guitare du disque est enlevée : la place est libre, c\'est toi le mi-solo.' : 'Prends ta guitare : l\'accompagnement tourne, tu joues le mi-solo.'),
+    el('p', {}, 'Tour 1 : une seule note par accord. Tour 2 : ton geste ou ta figure. Ensuite, change une note à chaque tour. Répéter puis varier un peu, c\'est tout le travail.'),
+    L.zone, now, apres, points, compte, m.el, choixAide, bF ? el('div', { class: 'ligne' }, bF) : null, legende(), fin);
+}
+
+/* ---------- navigation entre les étapes ---------- */
+const ETAPES = {
+  maison: ['Trouve la note maison', 'À l\'oreille, sans partition.', maison],
+  accords: ['Trouve les accords', 'Lesquels, et quand ils changent.', accords],
+  notes: ['Les notes de chaque accord', 'Celles qui sonnent juste à coup sûr.', notes],
+  chemin: ['Change d\'accord sans sauter', 'Le chemin le plus court sur le manche.', chemin],
+  geste: ['Le geste du guitariste', 'Comprendre sa recette pour la refaire ailleurs.', gesteEtape],
+  inventer: ['Invente ta figure', 'Ton mi-solo sur cette boucle.', inventer],
+  atoi: ['À toi, guitare en main', 'Avec le groupe, sans partition.', atoi],
+};
+const ORDRE = () => (P && P.entrainement ? ['notes', 'chemin', 'geste', 'inventer', 'atoi'] : Object.keys(ETAPES));
+function peindreNav() {
+  const f = faites();
+  $('nav').replaceChildren(...ORDRE().map((e, i) => el('button', { type: 'button', 'data-etape': e, class: f[e] ? 'reussie' : '', 'aria-pressed': String(e === etat.etape), 'aria-label': `Étape ${i + 1} : ${ETAPES[e][0]}${f[e] ? ', réussie' : ''}`, onclick: () => aller(e) }, String(i + 1))));
+}
+function aller(e, haut = true) {
+  taire(); arretBoucle = null;
+  if (!ORDRE().includes(e)) e = ORDRE()[0];
+  etat.etape = e; garder(); peindreNav();
+  const [titre, but, rendre] = ETAPES[e], Z = $('etape');
+  Z.replaceChildren(el('h2', {}, `${ORDRE().indexOf(e) + 1}. ${titre}`), el('p', { class: 'but' }, but));
+  rendre(Z);
+  if (haut) $('nav').scrollIntoView({ block: 'start' });
+}
+
+/* ---------- choix du morceau ---------- */
+function choisirPartie(id, haut) {
+  P = LECON.parties.find(p => p.id === id) || LECON.parties.find(p => p.type === 'boucle') || LECON.parties[0];
+  cle = LECON.tonalite; zone = A.zone(P); etat.partie = P.id; $('partie').value = P.id;
+  aller(etat.etape, haut);
+}
+function choisirEntrainement(haut) {
+  const b = A.boucleEntrainement($('source').value.slice(1), +$('tonique').value, +$('tempo').value);
+  ID = 'entrainement'; LECON = null; P = b.partie; cle = b.cle; zone = A.zone(P);
+  P.id += '-' + cle.tonique;
+  Object.assign(etat, { tonique: cle.tonique, tempo: P.tempo });
+  aller(etat.etape, haut);
+}
+async function choisirSource(haut = false) {
+  taire();
+  const v = $('source').value; etat.source = v;
+  const ent = v.startsWith('*');
+  $('r-partie').hidden = ent; $('r-entrainement').hidden = !ent;
+  if (ent) { choisirEntrainement(haut); return; }
+  $('etape').replaceChildren(el('p', { class: 'soft' }, 'Chargement...'));
+  try { LECON = lecons[v] = lecons[v] || annoterLecon(await d.lireJSON(`lecons/${v}/lecon.json`)); } catch (e) { $('etape').replaceChildren(el('p', { class: 'ko' }, messageReseau(e))); return; }
+  if ($('source').value !== v) return;
+  ID = v;
+  // d'abord les boucles : c'est là qu'on apprend le mieux
+  const parties = [...LECON.parties].sort((a, b) => (b.type === 'boucle') - (a.type === 'boucle'));
+  $('partie').replaceChildren(...parties.filter(p => p.type === 'boucle' || !parties.some(x => x.type === 'boucle')).map(p => el('option', { value: p.id }, `${p.nom} (${[...new Set(p.accords.map(a => a.nom))].join(', ')})`)));
+  $('r-partie').hidden = $('partie').options.length < 2;
+  choisirPartie(etat.partie, haut);
+}
+
+async function demarrer() {
+  if (!d) return;
+  let chansons = [];
+  try { [chansons, prog] = await Promise.all([lister(d), lireProgression(d)]); } catch (e) { $('etape').replaceChildren(el('p', { class: 'ko', role: 'alert' }, messageReseau(e))); return; }
+  prog.lecons = prog.lecons || {};
+  const pretes = chansons.filter(c => c.etat === 'à valider' || c.etat === 'publiee');
+  if (pretes.length) $('source').append(el('optgroup', { label: 'Mes chansons' }, ...pretes.map(c => el('option', { value: c.id }, c.chanson))));
+  $('source').append(el('optgroup', { label: 'Boucles de sebene, pour s\'entraîner' }, ...A.ENTRAINEMENTS.map(t => el('option', { value: '*' + t }, `${maj(t)} : ${{ '2 temps': 'I, IV, V, IV', 'demi-temps': 'I, IV, I, V', '3 temps': 'I, V, IV, V' }[t]}`))));
+  $('tonique').append(...[0, 2, 4, 5, 7, 9, 10].map(t => el('option', { value: String(t) }, `${nomAccord(t, 'maj', { tonique: t, mode: 'majeur' })} majeur`)));
+  $('tempo').append(...[[80, 'Lent'], [100, 'Moyen'], [120, 'Rapide'], [140, 'Sebene']].map(([v, t]) => el('option', { value: String(v) }, `${t} (${v})`)));
+  $('tonique').value = String(etat.tonique ?? 0); $('tempo').value = String(etat.tempo || 100);
+  if ($('tonique').selectedIndex < 0) $('tonique').value = '0';
+  if ($('tempo').selectedIndex < 0) $('tempo').value = '100';
+  const voulu = param.get('lecon') || etat.source;
+  if ([...$('source').options].some(o => o.value === voulu)) $('source').value = voulu;
+  if (param.get('partie')) etat.partie = param.get('partie');
+  if (param.get('etape')) etat.etape = param.get('etape');
+  $('source').addEventListener('change', () => choisirSource());
+  $('partie').addEventListener('change', () => { choisirPartie($('partie').value); });
+  for (const s of ['tonique', 'tempo']) $(s).addEventListener('change', () => choisirEntrainement());
+  await choisirSource();
+}
+demarrer();
+</script>
+</body>
+</html>

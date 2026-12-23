@@ -54,24 +54,35 @@
       <p class="soft">Conseil iPhone : ajoute l'app à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »). La clé y reste gardée même si tu n'ouvres pas l'app pendant des semaines.</p>
     </section>
 
-    <section id="programme" hidden aria-labelledby="t-programme">
+    <section id="programme" hidden>
+      <a class="bouton principal grand" href="ajouter.html" id="btn-ajouter">Ajouter une chanson</a>
+      <p class="soft">Choisis un mp3 sur ton téléphone : l'app relève la guitare et en fait une leçon, en 10 minutes environ.</p>
+
+      <h2>Mes chansons</h2>
+      <div id="chansons"></div>
+
       <h2 id="t-programme">Le programme</h2>
-      <p class="soft" id="resume-programme"></p>
+      <p class="soft">20 leçons, une technique par leçon. Tu choisis toi-même la chanson de chaque leçon.</p>
       <ul class="lecons" id="lecons"></ul>
     </section>
 
     <p id="erreur-generale" class="carte ko" role="alert" hidden></p>
-    <div class="ligne" id="pied" hidden>
-      <a class="bouton" href="lexique.html">Lexique</a>
-      <button type="button" id="btn-reglages">Changer la clé</button>
-      <button type="button" id="btn-oublier">Oublier la clé ici</button>
-    </div>
-    <p class="soft" style="font-size:13px;margin-top:28px">Version 5</p>
+    <details id="pied" hidden>
+      <summary>Réglages</summary>
+      <div class="ligne">
+        <button type="button" id="btn-reglages">Changer la clé</button>
+        <button type="button" id="btn-oublier">Oublier la clé ici</button>
+        <a class="bouton" href="lexique.html">Lexique</a>
+      </div>
+    </details>
+    <p class="soft" style="font-size:13px;margin-top:28px">Version 6</p>
   </div>
 </main>
 
 <script type="module">
 import { Depot, ErreurGitHub, reglages, enregistrerReglages, oublierReglages } from './js/github.js';
+import { el, barre } from './js/commun.js';
+import { ETATS, enCours, lister } from './js/chansons.js';
 
 const $ = id => document.getElementById(id);
 function aide(texte) {
@@ -96,7 +107,6 @@ lienCle.search = new URLSearchParams({
   actions: 'write',
 }).toString();
 $('lien-cle').href = lienCle.href;
-const ETATS = { 'fait': 'faite', 'releve': 'relevée, à convertir', 'a faire': 'à faire' };
 
 function ligne(titre) {
   const li = document.createElement('li');
@@ -171,36 +181,42 @@ async function verifier(jeton, nomDepot) {
   return ok;
 }
 
+const classeEtat = c => (enCours(c) ? 'court' : c.etat === 'erreur' ? 'stop' : 'pret');
+const suivi = c => `ajouter.html?suivi=${encodeURIComponent(c.id)}`;
+
+function carteChanson(c) {
+  const prete = c.etat === 'à valider' || c.etat === 'publiee', id = encodeURIComponent(c.id);
+  return el('article', { class: 'carte chanson' },
+    el('h3', {}, c.chanson),
+    el('p', { class: 'qui' }, [c.artiste, c.numero && `leçon ${c.numero}`].filter(Boolean).join(' · '), ' ', el('span', { class: 'pastille ' + classeEtat(c) }, ETATS[c.etat] || c.etat)),
+    prete
+      ? el('div', { class: 'ligne' },
+        el('a', { class: 'bouton principal', href: `lecteur.html?lecon=${id}` }, 'Jouer'),
+        el('a', { class: 'bouton', href: `apprendre.html?lecon=${id}` }, 'Apprendre'),
+        el('a', { class: 'bouton', href: suivi(c) }, c.etat === 'publiee' ? 'Gérer' : 'Valider'))
+      : el('div', { class: 'ligne' }, el('a', { class: 'bouton', href: suivi(c) }, enCours(c) ? 'Voir l\'avancement' : 'Voir le problème')));
+}
+
 async function afficherProgramme() {
-  const r = reglages();
-  const d = new Depot(r);
+  const d = new Depot(reglages());
   try {
-    const [prog, dossiers] = await Promise.all([
-      d.lireJSON('programme/programme-mi-solo-20-lecons.json'),
-      d.lister('lecons'),
-    ]);
-    // leçons déjà analysées : dossiers « 01-epave », « 02-... » -> numéro de leçon
-    const faites = {};
-    for (const x of dossiers) if (x.type === 'dir' && /^\d+-/.test(x.name)) faites[parseInt(x.name, 10)] = x.name;
-    $('lecons').textContent = '';
+    const [prog, chansons] = await Promise.all([d.lireJSON('programme/programme-mi-solo-20-lecons.json'), lister(d)]);
+    $('chansons').replaceChildren(...(chansons.length ? chansons.map(carteChanson) : [el('p', { class: 'soft' }, 'Aucune chanson pour le moment.')]));
+    const lignes = [];
+    let bloc = '';
     for (const l of prog.lecons) {
-      const li = document.createElement('li');
-      const num = document.createElement('span'); num.className = 'num'; num.textContent = l.lecon;
-      const tech = document.createElement('span'); tech.className = 'tech'; tech.textContent = l.technique;
-      const etat = document.createElement('span'); etat.className = 'etat';
-      const n = l.chansons.length;
-      etat.textContent = `${l.bloc} · ${ETATS[l.statut] || l.statut} · ${n} chanson${n > 1 ? 's' : ''} proposée${n > 1 ? 's' : ''}`;
-      li.append(num, tech, etat);
-      if (faites[l.lecon]) {
-        const a = document.createElement('a');
-        a.className = 'bouton principal ouvrir';
-        a.href = `lecteur.html?lecon=${encodeURIComponent(faites[l.lecon])}`;
-        a.textContent = 'Ouvrir la leçon';
-        li.append(a);
-      }
-      $('lecons').append(li);
+      if (l.bloc !== bloc) { bloc = l.bloc; lignes.push(el('li', { class: 'bloc' }, bloc)); }
+      const siennes = chansons.filter(c => c.numero === l.lecon);
+      const ajout = `ajouter.html?lecon=${l.lecon}`;
+      lignes.push(el('li', {},
+        el('span', { class: 'num' }, String(l.lecon)),
+        el('span', { class: 'tech' }, l.technique),
+        el('span', { class: 'etat' }, siennes.length ? siennes.map(c => `${c.chanson} : ${ETATS[c.etat] || c.etat}`).join(' · ') : 'Pas encore de chanson'),
+        el('div', { class: 'suite' },
+          ...siennes.map(c => el('a', { class: 'bouton', href: enCours(c) || c.etat === 'erreur' ? suivi(c) : `lecteur.html?lecon=${encodeURIComponent(c.id)}` }, `Ouvrir ${c.chanson}`)),
+          el('a', { class: 'bouton', href: ajout }, siennes.length ? 'Autre chanson' : 'Choisir la chanson'))));
     }
-    $('resume-programme').textContent = `${prog.lecons.length} leçons. Connecté au dépôt ${r.depot}.`;
+    $('lecons').replaceChildren(...lignes);
     $('connexion').hidden = true;
     $('programme').hidden = false;
     $('pied').hidden = false;
@@ -253,6 +269,7 @@ $('btn-oublier').addEventListener('click', () => {
   montrerConnexion('La clé a été oubliée sur cet appareil. Colle-la à nouveau pour retrouver tes leçons.');
 });
 
+barre('index');
 if (reglages()) afficherProgramme(); else montrerConnexion();
 </script>
 </body>

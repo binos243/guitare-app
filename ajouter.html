@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1218">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi-solo">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Ajouter une chanson</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="band" style="padding-top:max(16px,env(safe-area-inset-top))">
+  <div class="wrap">
+    <h1 id="titre">Ajouter une chanson</h1>
+    <p class="soft" id="sous-titre">Tu choisis le fichier, l'app fait le reste.</p>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap">
+
+    <form id="ajout" hidden>
+      <h2>1. Quelle chanson ?</h2>
+      <label for="lecon">Pour quelle leçon ?</label>
+      <select id="lecon"><option value="">Aucune : une chanson que je veux jouer</option></select>
+      <div class="choix" id="candidates" role="radiogroup" aria-label="Chanson"></div>
+      <div id="libre">
+        <label for="nom">Titre de la chanson</label>
+        <input id="nom" type="text" autocomplete="off" maxlength="80">
+        <label for="artiste">Artiste</label>
+        <input id="artiste" type="text" autocomplete="off" maxlength="80">
+      </div>
+
+      <h2>2. Le fichier</h2>
+      <label class="fichier" for="fichier">
+        <b id="nom-fichier">Choisir le fichier de la chanson</b>
+        <span class="soft" id="aide-fichier">mp3, m4a ou wav</span>
+        <input class="visuel-cache" id="fichier" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg">
+      </label>
+
+      <h2>3. L'analyse</h2>
+      <p class="soft">Compte 10 minutes environ. Tu pourras fermer l'app et revenir.</p>
+      <p class="ko" id="probleme" role="alert" hidden></p>
+      <div id="envoi" hidden><p id="texte-envoi" aria-live="polite">Envoi du fichier...</p><progress id="jauge" max="1" value="0"></progress></div>
+      <button class="principal grand" type="submit" id="btn-lancer">Lancer l'analyse</button>
+    </form>
+
+    <section id="suivi" hidden aria-live="polite"></section>
+  </div>
+</main>
+
+<script type="module">
+import { $, el, barre, depot, messageReseau, erreursVisibles, duree } from './js/commun.js';
+import { ETATS, enCours, lister, envoyer, demander, suivre, publier, supprimer, controleFichier, identifiant } from './js/chansons.js';
+
+erreursVisibles();
+barre('ajouter');
+const param = new URLSearchParams(location.search);
+const d = depot();
+let programme = null, chansons = [];
+
+const dire = t => { $('probleme').textContent = t; $('probleme').hidden = !t; };
+
+/* ---------- Ajouter ---------- */
+const lecon = () => programme.lecons.find(l => String(l.lecon) === $('lecon').value) || null;
+
+function candidates() {
+  const l = lecon(), Z = $('candidates');
+  Z.replaceChildren();
+  if (l) {
+    Z.append(el('p', { class: 'soft', style: 'margin:8px 0 0' }, l.technique + '. Des idées, à vérifier à l\'oreille :'));
+    l.chansons.forEach((c, i) => Z.append(el('label', {}, el('input', { type: 'radio', name: 'chanson', value: String(i) }), el('span', {}, c.titre, el('small', {}, c.artiste)))));
+    Z.append(el('label', {}, el('input', { type: 'radio', name: 'chanson', value: 'autre' }), el('span', {}, 'Une autre chanson, de mon choix')));
+  }
+  montrerLibre();
+}
+const choisie = () => (document.querySelector('[name=chanson]:checked') || {}).value;
+function montrerLibre() { $('libre').hidden = !!lecon() && choisie() !== 'autre'; }
+
+function chansonVoulue() {
+  const l = lecon(), c = choisie();
+  if (l && c === undefined) return { erreur: 'Choisis une chanson dans la liste, ou « Une autre chanson ».' };
+  if (l && c !== 'autre') return { numero: l.lecon, technique: l.technique, chanson: l.chansons[+c].titre, artiste: l.chansons[+c].artiste };
+  const chanson = $('nom').value.trim();
+  if (!chanson) return { erreur: 'Écris le titre de la chanson.' };
+  return { numero: l ? l.lecon : null, technique: l ? l.technique : null, chanson, artiste: $('artiste').value.trim() };
+}
+
+async function preparer() {
+  $('suivi').hidden = true;
+  try {
+    [programme, chansons] = await Promise.all([d.lireJSON('programme/programme-mi-solo-20-lecons.json'), lister(d)]);
+  } catch (e) { $('sous-titre').textContent = messageReseau(e); return; }
+  for (const l of programme.lecons) $('lecon').append(el('option', { value: String(l.lecon) }, `Leçon ${l.lecon} : ${l.technique}`));
+  if (programme.lecons.some(l => String(l.lecon) === param.get('lecon'))) $('lecon').value = param.get('lecon');
+  candidates();
+  $('ajout').hidden = false;
+}
+$('lecon').addEventListener('change', () => { dire(''); candidates(); });
+$('candidates').addEventListener('change', () => { dire(''); montrerLibre(); });
+$('fichier').addEventListener('change', () => {
+  const f = $('fichier').files[0];
+  $('nom-fichier').textContent = f ? f.name : 'Choisir le fichier de la chanson';
+  $('aide-fichier').textContent = f ? `${(f.size / 1048576).toFixed(1).replace('.', ',')} Mo. Touche pour changer.` : 'mp3, m4a ou wav';
+  dire(f ? controleFichier(f) : '');
+  if (f && !$('libre').hidden && !$('nom').value.trim()) $('nom').value = f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 80);
+});
+$('ajout').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const c = chansonVoulue(), fichier = $('fichier').files[0];
+  const pb = c.erreur || controleFichier(fichier);
+  dire(pb);
+  if (pb) return;
+  const id = identifiant(c.numero, c.chanson, chansons.map(x => x.id));
+  $('btn-lancer').disabled = true;
+  $('envoi').hidden = false;
+  const verrou = e => e.preventDefault();
+  window.addEventListener('beforeunload', verrou);
+  try {
+    await envoyer(d, { id, ...c, fichier }, part => {
+      $('jauge').value = part;
+      $('texte-envoi').textContent = part < 1 ? `Envoi du fichier : ${Math.round(100 * part)} %. Garde l'app ouverte.` : 'Fichier reçu. Je lance l\'analyse...';
+    });
+    window.removeEventListener('beforeunload', verrou);
+    history.replaceState(null, '', `ajouter.html?suivi=${id}`);
+    $('ajout').hidden = true;
+    ouvrirSuivi(id);
+  } catch (e) {
+    window.removeEventListener('beforeunload', verrou);
+    dire(e.statut === 0 ? 'La connexion a coupé pendant l\'envoi. Réessaie, de préférence en wifi.' : messageReseau(e));
+    $('btn-lancer').disabled = false;
+    $('envoi').hidden = true;
+  }
+});
+
+/* ---------- Suivre, valider, gérer ---------- */
+const NOMS = {
+  separation: 'Isoler la guitare', temps: 'Trouver les temps', notes: 'Relever les notes', parties: 'Repérer les parties',
+  boucles: 'Trouver ce qui se répète', accords: 'Trouver les accords', doigtes: 'Choisir les doigts',
+  verification: 'Vérifier les notes', theorie: 'Écrire les explications', clips: 'Préparer les extraits',
+};
+let horloge = 0, minuteur = 0;
+
+function ouvrirSuivi(id) {
+  $('suivi').hidden = false;
+  clearTimeout(minuteur);
+  suivreUneFois(id);
+}
+
+async function suivreUneFois(id) {
+  let s;
+  try { s = await suivre(d, id); } catch (e) {
+    $('titre').textContent = e.statut === 404 ? 'Chanson introuvable' : 'Analyse';
+    $('sous-titre').textContent = e.statut === 404 ? 'Elle a peut-être été supprimée.' : messageReseau(e);
+    if (e.statut !== 404 && e.statut !== 401) minuteur = setTimeout(() => suivreUneFois(id), 20000);
+    return;
+  }
+  clearInterval(horloge);
+  $('titre').textContent = s.chanson || id;
+  $('sous-titre').textContent = [s.artiste, ETATS[s.etat]].filter(Boolean).join(' · ');
+  if (enCours(s)) { avancement(s); minuteur = setTimeout(() => suivreUneFois(id), 12000); }
+  else if (s.etat === 'erreur') enErreur({ ...s, id });
+  else await valider({ ...s, id });
+}
+
+function avancement(s) {
+  const debut = Date.parse(s.demande || s.debut || Date.now());
+  const temps = el('b', {}, '');
+  const tic = () => { temps.textContent = duree((Date.now() - debut) / 1000); };
+  tic(); horloge = setInterval(tic, 1000);
+  const etapes = (s.etapes || []).map(e => {
+    const cours = e.etat === 'en cours';
+    return el('li', { class: e.etat === 'fait' ? 'fait' : cours ? 'cours' : '' }, el('span', {}, NOMS[e.id] || e.nom),
+      el('span', {}, e.etat === 'fait' ? 'fait' : cours ? 'en cours' : ''));
+  });
+  $('suivi').replaceChildren(
+    el('p', {}, 'Commencé il y a ', temps, '. Compte 10 minutes environ en tout. Tu peux fermer l\'app : l\'analyse continue sans toi.'),
+    etapes.length ? el('ol', { class: 'avance' }, ...etapes) : el('p', { class: 'carte' }, 'GitHub prépare la machine : une à deux minutes.'),
+    el('p', { class: 'soft' }, 'En attendant, tu peux travailler sur la page ', el('a', { href: 'apprendre.html' }, 'Apprendre'), '.'));
+}
+
+function boutonRelancer(s, texte) {
+  const b = el('button', { type: 'button', class: 'principal' }, texte);
+  b.addEventListener('click', async () => {
+    b.disabled = true; b.textContent = 'Je relance...';
+    try {
+      const mp3 = s.mp3 || (await d.fichiersSous(`sources/${s.id}.`))[0];
+      if (!mp3) throw Object.assign(new Error('sans fichier'), { statut: 'fichier' });
+      await demander(d, { id: s.id, numero: s.numero || parseInt(s.id, 10) || null, chanson: s.chanson, artiste: s.artiste || null, technique: s.technique || null, mp3 });
+      ouvrirSuivi(s.id);
+    } catch (e) {
+      b.disabled = false; b.textContent = texte;
+      b.after(el('p', { class: 'ko', role: 'alert' }, e.statut === 'fichier' ? 'Le fichier de la chanson n\'est plus là : ajoute-la à nouveau.' : messageReseau(e)));
+    }
+  });
+  return b;
+}
+
+function boutonSupprimer(s) {
+  const zone = el('div', {});
+  const demande = el('button', { type: 'button', class: 'discret' }, 'Supprimer cette chanson');
+  demande.addEventListener('click', () => {
+    const oui = el('button', { type: 'button', class: 'danger' }, 'Oui, supprimer');
+    const non = el('button', { type: 'button' }, 'Non, garder');
+    zone.replaceChildren(el('div', { class: 'carte' }, el('p', {}, `Supprimer ${s.chanson} : le fichier, les notes et les extraits ?`), el('div', { class: 'ligne' }, oui, non)));
+    non.addEventListener('click', () => zone.replaceChildren(demande));
+    oui.addEventListener('click', async () => {
+      oui.disabled = non.disabled = true; oui.textContent = 'Suppression...';
+      try { await supprimer(d, s); location.replace('./'); } catch (e) {
+        zone.replaceChildren(demande, el('p', { class: 'ko', role: 'alert' }, messageReseau(e)));
+      }
+    });
+  });
+  zone.append(demande);
+  return zone;
+}
+
+function enErreur(s) {
+  $('suivi').replaceChildren(
+    el('div', { class: 'carte' }, el('p', { class: 'ko' }, 'L\'analyse s\'est arrêtée.'), el('p', { class: 'soft' }, `Raison : ${s.erreur || 'inconnue'}`),
+      el('p', {}, 'Relance-la une fois. Si elle s\'arrête encore, envoie ce message à Claude.')),
+    el('div', { class: 'ligne' }, boutonRelancer(s, 'Relancer l\'analyse')),
+    boutonSupprimer(s));
+}
+
+function ecoute(id, chemin, titre) {
+  const b = el('button', { type: 'button' }, titre);
+  b.addEventListener('click', async () => {
+    b.disabled = true; b.textContent = 'Chargement...';
+    try {
+      const a = el('audio', { controls: true, src: URL.createObjectURL(await d.lireFichier(`lecons/${id}/${chemin}`)) });
+      b.replaceWith(el('div', { style: 'flex:1 1 100%' }, el('span', { class: 'soft' }, titre), a));
+      a.play().catch(() => {});
+    } catch { b.disabled = false; b.textContent = titre + ' (réessayer)'; }
+  });
+  return b;
+}
+
+async function valider(s) {
+  let L;
+  try { L = await d.lireJSON(`lecons/${s.id}/lecon.json`); } catch (e) { $('suivi').replaceChildren(el('p', { class: 'ko' }, messageReseau(e))); return; }
+  const publiee = s.etat === 'publiee', R = L.rapport || {}, lien = encodeURIComponent(s.id);
+  const parties = L.parties.map(p => {
+    const v = p.verification, accords = [...new Set(p.accords.map(a => a.nom))].join(', ');
+    const fiable = p.type !== 'boucle' ? 'Joué une seule fois dans la chanson : vérifie-le à l\'oreille.'
+      : `${Math.round(10 * v.score)} notes sur 10 retrouvées à chaque répétition${v.score >= 0.85 ? '.' : ' : écoute bien, il peut y avoir des erreurs.'}`;
+    return el('div', { class: 'carte' }, el('h3', { style: 'margin:0' }, p.nom), el('p', { class: 'soft' }, `Accords : ${accords}. ${fiable}`),
+      el('div', { class: 'ligne' }, ecoute(s.id, p.clip_guitare, 'Guitare seule'), ecoute(s.id, p.clip, 'Chanson')));
+  });
+  const actions = el('div', { class: 'ligne' }, el('a', { class: publiee ? 'bouton principal' : 'bouton', href: `lecteur.html?lecon=${lien}` }, publiee ? 'Jouer' : 'Essayer dans le lecteur'));
+  if (!publiee) {
+    const b = el('button', { type: 'button', class: 'principal', id: 'btn-publier' }, 'C\'est bon, je la garde');
+    b.addEventListener('click', async () => {
+      b.disabled = true; b.textContent = 'Enregistrement...';
+      try { await publier(d, s.id); ouvrirSuivi(s.id); } catch (e) { b.disabled = false; b.textContent = 'C\'est bon, je la garde'; b.after(el('p', { class: 'ko', role: 'alert' }, messageReseau(e))); }
+    });
+    actions.append(b);
+  } else actions.append(el('a', { class: 'bouton', href: `apprendre.html?lecon=${lien}` }, 'Apprendre'));
+  $('suivi').replaceChildren(
+    el('p', {}, publiee ? 'Cette chanson est dans tes leçons.'
+      : R.bon ? 'L\'analyse est bonne. Écoute la guitare seule : si tu entends bien le mi-solo, garde la chanson.'
+        : 'L\'analyse est terminée, mais toutes les parties ne sont pas sûres. Écoute la guitare seule et travaille celles où tu entends bien le mi-solo. S\'il n\'est net nulle part, prends une autre chanson.'),
+    ...parties, actions,
+    el('div', { class: 'ligne' }, el('a', { class: 'bouton', href: `ajouter.html${s.numero ? `?lecon=${s.numero}` : ''}` }, s.numero ? 'Choisir une autre chanson' : 'Ajouter une chanson')),
+    boutonSupprimer(s));
+}
+
+if (d) { if (param.get('suivi')) ouvrirSuivi(param.get('suivi')); else preparer(); }
+</script>
+</body>
+</html>

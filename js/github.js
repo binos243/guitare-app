@@ -70,7 +70,11 @@ export class Depot {
   // Lecture d'un fichier jusqu'à 100 Mo (au-delà de 1 Mo, seul le format « brut » est permis).
   lireTexte(chemin) { return this.req(`${this.racine}/contents/${chemin}`, { accept: 'application/vnd.github.raw+json', reponse: 'texte' }); }
   async lireJSON(chemin) { return JSON.parse(await this.lireTexte(chemin)); }
-  lireFichier(chemin) { return this.req(`${this.racine}/contents/${chemin}`, { accept: 'application/vnd.github.raw+json', reponse: 'blob' }); }
+  // Son : on redonne le bon type, sinon Safari peut refuser de lire le fichier.
+  async lireFichier(chemin) {
+    const b = await this.req(`${this.racine}/contents/${chemin}`, { accept: 'application/vnd.github.raw+json', reponse: 'blob' });
+    return new Blob([b], { type: 'audio/mpeg' });
+  }
 
   // Liste d'un dossier : [{name, type, path}, ...] ; dossier absent -> []
   async lister(chemin) {
@@ -100,24 +104,56 @@ export class Depot {
     });
   }
 
-  // Envoi d'un gros fichier (mp3) par les objets Git : jusqu'à 100 Mo par fichier.
-  async envoyerFichier(chemin, blob, message, branche = 'main') {
+  // Envoi d'un gros fichier (chanson) par les objets Git. avance(part) suit l'envoi, de 0 à 1.
+  async envoyerFichier(chemin, blob, message, branche = 'main', avance = () => {}) {
     const contenu = await base64Fichier(blob);
-    const b = await this.req(`${this.racine}/git/blobs`, { methode: 'POST', corps: { content: contenu, encoding: 'base64' } });
-    const ref = await this.req(`${this.racine}/git/ref/heads/${branche}`);
-    const commit = await this.req(`${this.racine}/git/commits/${ref.object.sha}`);
-    const arbre = await this.req(`${this.racine}/git/trees`, {
-      methode: 'POST',
-      corps: { base_tree: commit.tree.sha, tree: [{ path: chemin, mode: '100644', type: 'blob', sha: b.sha }] },
+    const b = await this._televerser(`${this.racine}/git/blobs`, { content: contenu, encoding: 'base64' }, avance);
+    return this._valider([{ path: chemin, mode: '100644', type: 'blob', sha: b.sha }], message, branche);
+  }
+
+  // POST avec suivi de l'envoi (fetch ne sait pas le faire).
+  _televerser(chemin, corps, avance) {
+    return new Promise((ok, ko) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', API + chemin);
+      x.setRequestHeader('Authorization', `Bearer ${this.jeton}`);
+      x.setRequestHeader('Accept', 'application/vnd.github+json');
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.setRequestHeader('X-GitHub-Api-Version', '2022-11-28');
+      x.upload.onprogress = e => { if (e.lengthComputable) avance(e.loaded / e.total); };
+      x.onload = () => (x.status < 300 ? ok(JSON.parse(x.responseText)) : ko(new ErreurGitHub(x.status, x.responseText)));
+      x.onerror = () => ko(new ErreurGitHub(0, 'connexion coupée'));
+      x.send(JSON.stringify(corps));
     });
-    const nouveau = await this.req(`${this.racine}/git/commits`, {
-      methode: 'POST', corps: { message, tree: arbre.sha, parents: [ref.object.sha] },
-    });
-    await this.req(`${this.racine}/git/refs/heads/${branche}`, { methode: 'PATCH', corps: { sha: nouveau.sha } });
-    return nouveau.sha;
+  }
+
+  // Un commit sur la branche ; si quelqu'un (l'analyse) a poussé entre-temps, on recommence.
+  async _valider(entrees, message, branche = 'main') {
+    for (let essai = 0; ; essai++) {
+      const ref = await this.req(`${this.racine}/git/ref/heads/${branche}`);
+      const commit = await this.req(`${this.racine}/git/commits/${ref.object.sha}`);
+      const arbre = await this.req(`${this.racine}/git/trees`, { methode: 'POST', corps: { base_tree: commit.tree.sha, tree: entrees } });
+      const nouveau = await this.req(`${this.racine}/git/commits`, { methode: 'POST', corps: { message, tree: arbre.sha, parents: [ref.object.sha] } });
+      try {
+        await this.req(`${this.racine}/git/refs/heads/${branche}`, { methode: 'PATCH', corps: { sha: nouveau.sha } });
+        return nouveau.sha;
+      } catch (e) { if (e.statut !== 422 || essai >= 3) throw e; }
+    }
+  }
+
+  // Tous les fichiers dont le chemin commence par `debut`.
+  async fichiersSous(debut, branche = 'main') {
+    const a = await this.req(`${this.racine}/git/trees/${branche}?recursive=1`);
+    return a.tree.filter(x => x.type === 'blob' && x.path.startsWith(debut)).map(x => x.path);
+  }
+
+  supprimerFichiers(chemins, message, branche = 'main') {
+    return this._valider(chemins.map(path => ({ path, mode: '100644', type: 'blob', sha: null })), message, branche);
   }
 
   workflow(nom = 'analyse.yml') { return this.req(`${this.racine}/actions/workflows/${nom}`); }
+
+  async analyses(nom = 'analyse.yml') { return (await this.req(`${this.racine}/actions/workflows/${nom}/runs?per_page=30`)).workflow_runs || []; }
 
   lancer(entrees, nom = 'analyse.yml', branche = 'main') {
     return this.req(`${this.racine}/actions/workflows/${nom}/dispatches`, {

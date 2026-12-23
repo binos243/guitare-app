@@ -73,8 +73,11 @@ test('premier lancement : jeton, vérifications, programme', async () => {
   await p.fill('#jeton', 'github_pat_faux');
   await p.click('#btn-verifier');
   await p.waitForSelector('#programme:not([hidden])', { timeout: 5000 });
-  assert.equal(await p.locator('#lecons li').count(), 20);
+  assert.equal(await p.locator('#lecons li:not(.bloc)').count(), 20);
+  assert.ok(await p.isVisible('#btn-ajouter'), 'le bouton Ajouter une chanson se voit');
+  assert.equal(await p.locator('.barre a').count(), 3);
   assert.equal(ecritures.length, 1);
+  await p.click('#pied summary');
   assert.ok(await p.isVisible('#btn-reglages'));
   await largeurOk(p);
   // au retour, plus besoin du jeton

@@ -33,6 +33,8 @@ button[aria-pressed=true]{background:var(--yel);color:#141008;font-weight:800}
 header{padding-top:max(16px,env(safe-area-inset-top))}
 header h1{margin:0;font-size:clamp(24px,4vw,34px);font-weight:800;line-height:1.1}
 header p{margin:4px 0 0;color:var(--soft);font-size:15px}
+.haut{display:flex;justify-content:space-between;gap:10px}
+.vers{color:var(--yel)!important}
 .retour{display:inline-flex;align-items:center;min-height:44px;color:var(--soft);text-decoration:none;font-weight:700}
 .parts{display:flex;gap:8px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
 .parts button{flex:1 0 auto;font-size:17px;font-weight:700;min-height:52px;display:grid;line-height:1.15;padding:6px 10px}
@@ -43,7 +45,7 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
 </style>
 <header class="band">
   <div class="wrap">
-    <a class="retour" href="./">&lsaquo; Programme</a>
+    <div class="haut"><a class="retour" href="./">&lsaquo; Chansons</a><a class="retour vers" id="lien-apprendre" href="apprendre.html">Apprendre à jouer seul &rsaquo;</a></div>
     <h1 id="titre">Chargement de la leçon...</h1>
     <p id="sous-titre">Joue chaque note quand elle touche la ligne jaune.</p>
     <p class="alerte" id="alerte" hidden></p>
@@ -85,7 +87,11 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
 .theo{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px}
 .theo p{margin:2px 0}
 .theo b{color:var(--yel)}
-.theo .pq{color:var(--ink);margin-top:6px}
+.theo .pq{color:var(--ink)}
+.theo details{margin-top:4px}
+.theo summary{cursor:pointer;color:var(--soft);font-weight:700;min-height:44px;display:flex;align-items:center}
+.theo details p{color:var(--soft);font-size:14px}
+.appr{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--yel);color:#141008;font-weight:800;text-decoration:none;text-align:center;padding:4px 14px}
 </style>
 <section class="band">
   <div class="wrap ctl">
@@ -135,7 +141,8 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
       <p id="cap"></p>
     </div>
     <div class="tips">
-      <details open><summary>La leçon de ce morceau</summary>
+      <a class="appr" id="btn-apprendre" href="apprendre.html">Inventer mon mi-solo sur cette partie</a>
+      <details><summary>À propos de ce morceau</summary>
         <div id="fiche"></div>
       </details>
       <details><summary>Comment s'entraîner avec le lecteur</summary>
@@ -155,7 +162,7 @@ header p{margin:4px 0 0;color:var(--soft);font-size:15px}
 
 <script type="module">
 import { Depot, reglages } from './js/github.js';
-import { annoterLecon, analyseRumba } from './js/theorie.js';
+import { annoterLecon, analyseRumba, nomNote, TYPES } from './js/theorie.js';
 {
 const $=id=>document.getElementById(id);
 const NAMES=['Mi aigu','Si','Sol','Ré','La','Mi grave'];
@@ -409,29 +416,42 @@ function neck(){
   theorie(st);
 }
 
-/* théorie de la note : ce que je joue et pourquoi (calculé par le pipeline, theorie.js) */
+/* théorie de la note : ce que je joue, à quoi ça sert, et ce que j'aurais pu jouer à la place */
+let details=false;
+function role(s,acc,t){
+  const la={fondamentale:'la fondamentale',tierce:'la tierce',quinte:'la quinte','septième':'la septième'}[s.role];
+  if(la)return [` : ${la} de `,acc,{
+    fondamentale:'Elle donne son nom à l\'accord : c\'est l\'appui le plus solide.',
+    tierce:`Elle rend l'accord ${/mineur/.test(t.accord)?'mineur':'majeur'}.`,
+    quinte:'Elle remplit l\'accord sans changer sa couleur.',
+    'septième':t.degre==='V7'?'Elle crée une tension : l\'oreille attend le retour à la maison.':'Elle crée une tension.'}[s.role]];
+  if(s.role==='note de passage')return [' : note de passage sur ',acc,`Elle n'est pas dans l'accord : elle sert de pont entre ${s.de} et ${s.vers}.`];
+  if(s.role==='broderie')return [' : un ornement sur ',acc,`Elle n'est pas dans l'accord : elle quitte ${s.de} et y revient.`];
+  return t.accord?[' : une couleur ajoutée à ',acc,'Elle n\'est pas dans l\'accord.']:[' ','',''];
+}
 function theorie(st){
   const T=$('theo');
   if(playing){
-    if(!T.dataset.lecture){T.textContent='';const p=document.createElement('p');p.textContent='Pendant la lecture, l\'explication reste en attente. Mets Pause (ou touche les notes) : elle s\'affiche pour la note sur la ligne jaune.';p.className='note';T.append(p);T.dataset.lecture='1';}
+    if(!T.dataset.lecture){T.textContent='';const p=document.createElement('p');p.textContent='Pendant la lecture, l\'explication reste en attente. Mets Pause : elle s\'affiche pour la note sur la ligne jaune.';p.className='note';T.append(p);T.dataset.lecture='1';}
     return;
   }
   delete T.dataset.lecture;T.textContent='';
   const info=PT().info.get(st.i);if(!info||!info.theorie)return;
-  const t=info.theorie,ligne=(...parts)=>{const p=document.createElement('p');for(const x of parts){if(typeof x==='string')p.append(x);else p.append(x);}T.append(p);return p;};
+  const t=info.theorie,ligne=(Z,...parts)=>{const p=document.createElement('p');p.append(...parts);Z.append(p);return p;};
   const gras=txt=>{const b=document.createElement('b');b.textContent=txt;return b;};
-  if(t.accord)ligne('Accord du moment : ',gras(t.accord),`, accord ${t.degre} de la tonalité.`);
-  for(const s of info.sons){
-    const iv=s.intervalle_prec;
-    let txt=` : ${s.role==='sans accord'?'pas d\'accord détecté ici':'la '+s.role.replace(/^note /,'note ')}`;
-    if(iv&&iv.demi_tons)txt+=`. Depuis la note d'avant : ${iv.nom} ${iv.sens==='montante'?'en montant':'en descendant'} (${iv.demi_tons} demi-ton${iv.demi_tons>1?'s':''}).`;
-    else if(iv)txt+='. Même note que juste avant.';
-    else txt+='.';
-    ligne('Tu joues ',gras(s.nom),txt);
+  for(const s of info.sons){const [lien,acc,pourquoi]=role(s,t.accord,t);ligne(T,gras(s.nom),lien,gras(acc),acc?'. ':'',pourquoi);}
+  const A=PT().accords.find(a=>st.i>=a.de&&st.i<a.a);
+  if(A&&info.sons.length===1){
+    const autres=TYPES[A.type].map(d=>nomNote(60+A.fondamentale+d,LECON.tonalite)).filter(n=>n!==info.sons[0].nom);
+    ligne(T,'À la place, tu pourrais jouer ',gras(autres.join(' ou ')),` : les ${autres.length===2&&info.sons[0].role!=='note de passage'?'deux ':''}${info.sons.some(s=>['fondamentale','tierce','quinte','septième'].includes(s.role))?'autres ':''}notes de ${t.accord}.`).className='pq';
   }
-  if(t.ensemble)ligne('Ensemble : ',gras(t.ensemble.nom),` (${t.ensemble.demi_tons} demi-tons).`);
-  ligne(`Médiator : coup ${info.coup==='B'?'vers le bas (B)':'vers le haut (H)'}, ${info.technique==='mediator'?'une note':info.technique}.`);
-  if(t.pourquoi){const p=ligne(gras('Pourquoi : '),t.pourquoi);p.className='pq';}
+  const D=document.createElement('details'),S=document.createElement('summary');S.textContent='Plus de détails';D.open=details;D.append(S);
+  D.addEventListener('toggle',()=>{details=D.open;});
+  for(const s of info.sons){const iv=s.intervalle_prec;if(iv)ligne(D,`${s.nom}, depuis la note d'avant : ${iv.demi_tons?`${iv.nom} ${iv.sens==='montante'?'en montant':'en descendant'} (${iv.demi_tons} demi-ton${iv.demi_tons>1?'s':''})`:'la même note'}.`);}
+  if(t.ensemble)ligne(D,`Ensemble : ${t.ensemble.nom} (${t.ensemble.demi_tons} demi-tons).`);
+  ligne(D,`Médiator : coup ${info.coup==='B'?'vers le bas (B)':'vers le haut (H)'}, ${info.technique==='mediator'?'une note':info.technique}.`);
+  if(t.pourquoi)ligne(D,'Pourquoi : '+t.pourquoi);
+  T.append(D);
 }
 
 /* controls */
@@ -454,6 +474,7 @@ function paint(){
   if(pc)$('parts').scrollLeft=Math.max(0,pc.offsetLeft-$('parts').clientWidth/2+pc.offsetWidth/2);
   $('alerte').hidden=PT().confiance!=='faible';
   $('alerte').textContent=`« ${PT().name} » n'est joué qu'une fois dans la chanson : les notes sont relevées sans comparaison, vérifie-les à l'oreille.`;
+  for(const l of ['lien-apprendre','btn-apprendre'])$(l).href=`apprendre.html?lecon=${encodeURIComponent(ID)}${PT().type==='boucle'?'&partie='+encodeURIComponent(pk):''}`;
   legend();
 }
 function save(){try{localStorage.setItem(CLE_ETAT,JSON.stringify({pk,sec,speed,src,metro,ramp,part,mode,hand,stepIdx}));}catch(e){}}
@@ -536,7 +557,7 @@ async function charger(){
     LECON=annoterLecon(await d.lireJSON(`lecons/${ID}/lecon.json`));  // théorie toujours à jour
   }catch(e){
     $('titre').textContent='Leçon introuvable';
-    $('sous-titre').textContent=e.statut===401?'La clé ne marche plus : retourne au programme pour la changer.':'Impossible de lire cette leçon pour le moment. Vérifie la connexion internet.';
+    $('sous-titre').textContent=e.statut===401?'La clé ne marche plus : retourne à la page Chansons pour la changer.':'Impossible de lire cette leçon pour le moment. Vérifie la connexion internet.';
     return;
   }
   document.title=LECON.chanson;
@@ -546,7 +567,7 @@ async function charger(){
     PARTS[pa.id]={
       name:pa.nom,type:pa.type,confiance:pa.confiance,cases:pa.cases,mesures:pa.mesures,bpm:pa.tempo,P:pa.duree_cycle,base:pa.clip_debut,
       sub:pa.accords.map(a=>a.nom).filter((x,i,arr)=>arr.indexOf(x)===i).slice(0,3).join(' puis '),
-      chords:pa.accords.map(a=>[a.de,a.a,a.nom]),
+      chords:pa.accords.map(a=>[a.de,a.a,a.nom]),accords:pa.accords,
       notes:pa.notes.map(n=>[n.grille,n.sons.map(s=>[s.corde,s.case,s.doigt])]),
       info:new Map(pa.notes.map(n=>[n.grille,n])),
       clip:pa.clip,clipUrl:null,

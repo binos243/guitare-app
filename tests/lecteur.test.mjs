@@ -79,8 +79,9 @@ test('pas à pas : position, théorie, précédente, rejouer', { skip: !present 
   await p.click('#next');
   assert.match(await p.textContent('#pos'), /^Note 1 sur \d+/);
   const theo = await p.textContent('#theo');
-  assert.match(theo, /accord/);
-  assert.match(theo, /Pourquoi/);
+  assert.match(theo, /la fondamentale de La/);
+  assert.match(theo, /À la place, tu pourrais jouer Do# ou Mi/);
+  assert.match(await p.getAttribute('#btn-apprendre', 'href'), /apprendre\.html\?lecon=.+&partie=partie-chantee/);
   await p.click('#next');
   assert.match(await p.textContent('#pos'), /^Note 2 sur/);
   await p.click('#prev');
@@ -100,7 +101,7 @@ test('lecture, pause qui garde la place, reprise sans décompte', { skip: !prese
   await p.waitForTimeout(3500);               // décompte puis quelques notes
   assert.match(await p.textContent('#theo'), /en attente/);   // l'explication ne bouge pas pendant la lecture
   await p.click('#play');
-  assert.match(await p.textContent('#theo'), /Pourquoi|Tu joues/); // elle s'affiche à la pause
+  assert.match(await p.textContent('#theo'), /Plus de détails/); // elle s'affiche à la pause
   assert.equal(await p.textContent('#play'), 'Jouer');
   assert.ok(await p.isVisible('#play'), 'le bouton Jouer reste visible');
   await p.click('#play');                     // reprise
